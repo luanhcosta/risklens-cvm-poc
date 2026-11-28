@@ -1,27 +1,31 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "2.0",
   "status": "ok",
   "motivo_status": null,
   "data_corte": "2025-07-11",
   "modo": "completo",
   "agente": {
     "modelo": "referencia-manual-claude-sonnet-5-5",
-    "prompt_hash": null,
+    "prompt_hash": "e17c2cb3b7ba692e1f663c002071cb3af4ea0d60936d15b5d1e49813e919193e",
     "extracao": "poppler-pdftotext",
     "ocr_aplicado": false,
-    "duracao_ms": null
+    "duracao_ms": {
+      "extracao": 25,
+      "llm": 2,
+      "verificacao": 1
+    }
   },
   "documento": {
     "protocolo": "020915IPE110720250130256062-51",
     "versao": 1,
     "sha256": "142f68193bcbe92ab7bc32943f0e65bfcce8338a41f96cd31e356e5779634123",
-    "companhia": {
-      "nome": "MRV ENGENHARIA E PARTICIPAÇÕES S/A",
-      "codigo_cvm": "20915"
-    },
     "categoria": "Fato Relevante",
     "assunto_declarado": "Impairment Resia",
-    "data_entrega": "2025-07-11"
+    "data_entrega": "2025-07-11",
+    "companhia": {
+      "codigo_cvm": "20915",
+      "nome": "MRV ENGENHARIA E PARTICIPAÇÕES S/A"
+    }
   },
   "evento_classe": {
     "taxonomia": "cvm44_art2/1.0",
@@ -32,39 +36,45 @@
   },
   "evidencias": [
     {
-      "segmento_id": "p1.s1",
-      "pagina": 1,
-      "char_inicio": 147,
-      "char_fim": 852,
-      "trecho": "Belo Horizonte, 11 de julho de 2025 — MRV Engenharia e Participações S.A. (B3: MRVE3) (\"Companhia\"), em cumprimento ao disposto no art. 157, §4º da Lei nº 6.404, de 15 de dezembro de 1976, conforme alterada, e na Resolução da Comissão de Valores Mobiliários nº 44, de 23 de agosto de 2021, e em continuidade ao Fato Relevante divulgado em 5 de dezembro de 2025, comunica aos seus acionistas e ao mercado em geral que, no âmbito da revisão estratégica de sua subsidiária Resia, nos Estados Unidos, definiu quais imóveis estariam contemplados no plano de desinvestimento e, portanto, seriam classificados como “disponíveis para venda”, iniciando estudos para a realização, conforme aplicável, do impairment.",
+      "id": "ev1",
       "papeis": [
         "fato_evento"
+      ],
+      "descricao": "A MRV comunica que, na revisão estratégica da sua subsidiária Resia, nos Estados Unidos, definiu os imóveis contemplados no plano de desinvestimento, classificados como “disponíveis para venda”, e iniciou estudos para a realização, conforme aplicável, do impairment. O texto cita o Fato Relevante divulgado em 5 de dezembro de 2025.",
+      "segmentos": [
+        {
+          "pagina": 1,
+          "char_inicio": 147,
+          "char_fim": 852,
+          "trecho": "Belo Horizonte, 11 de julho de 2025 — MRV Engenharia e Participações S.A. (B3: MRVE3) (\"Companhia\"), em cumprimento ao disposto no art. 157, §4º da Lei nº 6.404, de 15 de dezembro de 1976, conforme alterada, e na Resolução da Comissão de Valores Mobiliários nº 44, de 23 de agosto de 2021, e em continuidade ao Fato Relevante divulgado em 5 de dezembro de 2025, comunica aos seus acionistas e ao mercado em geral que, no âmbito da revisão estratégica de sua subsidiária Resia, nos Estados Unidos, definiu quais imóveis estariam contemplados no plano de desinvestimento e, portanto, seriam classificados como “disponíveis para venda”, iniciando estudos para a realização, conforme aplicável, do impairment."
+        }
       ],
       "valores": [],
       "datas": [
         {
-          "texto": "11 de julho de 2025",
-          "iso": "2025-07-11",
-          "posterior_ao_corte": false
-        },
-        {
           "texto": "5 de dezembro de 2025",
           "iso": "2025-12-05",
-          "posterior_ao_corte": true
+          "posterior_ao_corte": true,
+          "segmento": 0
         }
       ],
       "verificada_no_original": true
     },
     {
-      "segmento_id": "p1.s2",
-      "pagina": 1,
-      "char_inicio": 853,
-      "char_fim": 1455,
-      "trecho": "Diante das informações recebidas e análises efetuadas baseando-se em: (i) estudos realizados para cada ativo, (ii) características mercadológicas de onde cada ativo está localizado, e (iii) laudos contratados por empresas especializadas no mercado de real estate norte americano, a Companhia reconheceu a redução no valor contábil na recuperabilidade dos ativos classificados como “disponíveis para venda” de até US$ 144 milhões, que restará refletida, após avaliação por empresa de auditoria independente, nas informações financeiras da Companhia relativas ao período encerrado em 30 de junho de 2025.",
+      "id": "ev2",
       "papeis": [
         "quantificacao",
         "impacto_declarado",
         "condicao_ou_incerteza"
+      ],
+      "descricao": "A Companhia reconheceu redução no valor contábil na recuperabilidade dos ativos classificados como “disponíveis para venda” de até US$ 144 milhões, que será refletida, após avaliação por empresa de auditoria independente, nas informações financeiras do período encerrado em 30 de junho de 2025.",
+      "segmentos": [
+        {
+          "pagina": 1,
+          "char_inicio": 853,
+          "char_fim": 1455,
+          "trecho": "Diante das informações recebidas e análises efetuadas baseando-se em: (i) estudos realizados para cada ativo, (ii) características mercadológicas de onde cada ativo está localizado, e (iii) laudos contratados por empresas especializadas no mercado de real estate norte americano, a Companhia reconheceu a redução no valor contábil na recuperabilidade dos ativos classificados como “disponíveis para venda” de até US$ 144 milhões, que restará refletida, após avaliação por empresa de auditoria independente, nas informações financeiras da Companhia relativas ao período encerrado em 30 de junho de 2025."
+        }
       ],
       "valores": [
         {
@@ -72,27 +82,35 @@
           "tipo": "monetario",
           "numero": 144000000,
           "moeda": "USD",
-          "qualificador": "ate"
+          "qualificador": "ate",
+          "segmento": 0,
+          "explicito": true
         }
       ],
       "datas": [
         {
           "texto": "30 de junho de 2025",
           "iso": "2025-06-30",
-          "posterior_ao_corte": false
+          "posterior_ao_corte": false,
+          "segmento": 0
         }
       ],
       "verificada_no_original": true
     },
     {
-      "segmento_id": "p1.s3",
-      "pagina": 1,
-      "char_inicio": 1456,
-      "char_fim": 1683,
-      "trecho": "Ao final do período de execução deste plano, a companhia terá gerado aproximadamente US$ 493 milhões de caixa, reduzindo sua alavancagem em US$ 365 milhões após retornar US$ 128 milhões de capital aos investidores dos projetos.",
+      "id": "ev3",
       "papeis": [
         "quantificacao",
         "impacto_declarado"
+      ],
+      "descricao": "Ao final do período de execução do plano, a companhia terá gerado aproximadamente US$ 493 milhões de caixa, reduzindo a alavancagem em US$ 365 milhões após retornar US$ 128 milhões de capital aos investidores dos projetos.",
+      "segmentos": [
+        {
+          "pagina": 1,
+          "char_inicio": 1456,
+          "char_fim": 1683,
+          "trecho": "Ao final do período de execução deste plano, a companhia terá gerado aproximadamente US$ 493 milhões de caixa, reduzindo sua alavancagem em US$ 365 milhões após retornar US$ 128 milhões de capital aos investidores dos projetos."
+        }
       ],
       "valores": [
         {
@@ -100,35 +118,46 @@
           "tipo": "monetario",
           "numero": 493000000,
           "moeda": "USD",
-          "qualificador": "aprox"
+          "qualificador": "aprox",
+          "segmento": 0,
+          "explicito": true
         },
         {
           "texto": "US$ 365 milhões",
           "tipo": "monetario",
           "numero": 365000000,
           "moeda": "USD",
-          "qualificador": "exato"
+          "qualificador": "exato",
+          "segmento": 0,
+          "explicito": true
         },
         {
           "texto": "US$ 128 milhões",
           "tipo": "monetario",
           "numero": 128000000,
           "moeda": "USD",
-          "qualificador": "exato"
+          "qualificador": "exato",
+          "segmento": 0,
+          "explicito": true
         }
       ],
       "datas": [],
       "verificada_no_original": true
     },
     {
-      "segmento_id": "p1.s4",
-      "pagina": 1,
-      "char_inicio": 1684,
-      "char_fim": 1977,
-      "trecho": "Com a atualização do plano estratégico da Resia e as projeções mencionadas nesse documento, a companhia atualizará seu guidance de geração de caixa da Resia de US$ 270 milhões em 2025, para R$ 493 milhões até o final de 2026, correspondentes a uma redução da dívida líquida de US$ 365 milhões.",
+      "id": "ev4",
       "papeis": [
         "quantificacao",
         "prazo"
+      ],
+      "descricao": "A Companhia atualizará o guidance de geração de caixa da Resia de US$ 270 milhões em 2025 para R$ 493 milhões até o final de 2026, correspondentes a uma redução da dívida líquida de US$ 365 milhões.",
+      "segmentos": [
+        {
+          "pagina": 1,
+          "char_inicio": 1684,
+          "char_fim": 1977,
+          "trecho": "Com a atualização do plano estratégico da Resia e as projeções mencionadas nesse documento, a companhia atualizará seu guidance de geração de caixa da Resia de US$ 270 milhões em 2025, para R$ 493 milhões até o final de 2026, correspondentes a uma redução da dívida líquida de US$ 365 milhões."
+        }
       ],
       "valores": [
         {
@@ -136,21 +165,27 @@
           "tipo": "monetario",
           "numero": 270000000,
           "moeda": "USD",
-          "qualificador": "exato"
+          "qualificador": "exato",
+          "segmento": 0,
+          "explicito": true
         },
         {
           "texto": "R$ 493 milhões",
           "tipo": "monetario",
           "numero": 493000000,
           "moeda": "BRL",
-          "qualificador": "exato"
+          "qualificador": "exato",
+          "segmento": 0,
+          "explicito": true
         },
         {
           "texto": "US$ 365 milhões",
           "tipo": "monetario",
           "numero": 365000000,
           "moeda": "USD",
-          "qualificador": "exato"
+          "qualificador": "exato",
+          "segmento": 0,
+          "explicito": true
         }
       ],
       "datas": [],
@@ -163,7 +198,7 @@
   "avisos": [
     {
       "codigo": "data_citada_posterior_ao_corte",
-      "evidencia": "p1.s1",
+      "evidencia": "ev1",
       "detalhe": "2025-12-05 > data_corte 2025-07-11"
     }
   ]

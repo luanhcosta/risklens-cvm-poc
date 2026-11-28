@@ -1,4 +1,5 @@
-"""Testes offline do agente de evidências (B2): corpus, extração, segmentação, regras, baseline.
+"""Testes offline das peças de apoio do agente de evidências: corpus, extração, segmentação (instrumento de
+medida e tabelas), regras de código. O pipeline com LLM está em test_evidencias_v2.py.
 
 Usam fixtures de TEXTO (tests/fixtures/evidencias/*.json, sem PDF), SQLite temporário e
 extrator falso. Só `RealPdfTest` toca PDFs reais, e apenas se existirem em tmp/ e o poppler
@@ -18,7 +19,7 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from evidencias import baseline, contrato, corpus, extract, pipeline, rules, segment
+from evidencias import corpus, extract, rules, segment
 
 RAIZ = Path(__file__).resolve().parents[1]
 FIXTURES = RAIZ / "tests" / "fixtures" / "evidencias"
@@ -185,12 +186,11 @@ class ExtractTest(unittest.TestCase):
 
 
 class SegmentTest(unittest.TestCase):
-    def test_cosan_bate_com_o_exemplo_do_contrato(self):
+    def test_cosan_cinco_sentencas_com_offsets_conferidos(self):
         segs = segment.segmentar(paginas_fixture("cosan"))
-        ref = exemplo("cosan")["evidencias"]
-        self.assertEqual([(s.segmento_id, s.pagina, s.char_inicio, s.char_fim, s.trecho) for s in segs],
-                         [(e["segmento_id"], e["pagina"], e["char_inicio"], e["char_fim"], e["trecho"]) for e in ref])
+        self.assertEqual([s.segmento_id for s in segs], [f"p1.s{n}" for n in range(1, 6)])
         self.assertTrue(all(s.conferido() for s in segs))
+        self.assertTrue(segs[0].trecho.startswith("A COSAN S.A. (B3: CSAN3; NYSE: CSAN)"))
 
     def test_pagina_em_ingles_fica_de_fora(self):
         self.assertEqual({s.pagina for s in segment.segmentar(paginas_fixture("mrv"))}, {1})
@@ -635,255 +635,6 @@ class RulesTest(unittest.TestCase):
         for nome in CASOS:
             ref = exemplo(nome)
             self.assertEqual(rules.derivar_lacunas(ref["evidencias"]), ref["lacunas"])
-
-
-def sem_agente(saida: dict) -> dict:
-    return {k: v for k, v in saida.items() if k != "agente"}
-
-
-class PipelineTest(TmpDirMixin, unittest.TestCase):
-    def setUp(self):
-        super().setUp()
-        self.pdf = self.tmp / "doc.pdf"
-        self.pdf.write_bytes(PDF_FALSO)
-
-    def rodar(self, nome="cosan", paginas=None, rotulador=None, **kw):
-        ref = exemplo(nome)
-        paginas = paginas if paginas is not None else paginas_fixture(nome)
-        args = dict(arquivo_local=self.pdf, metadados=metadados_de(ref), manifesto=self.tmp / "nao_existe.sqlite",
-                    extrator=lambda _p: paginas)
-        args.update(kw)
-        caso = CASOS[nome]
-        if rotulador is None:
-            return pipeline.gerar_baseline(caso["protocolo"], 1, caso["corte"], **args)
-        return pipeline.gerar_evidencias(caso["protocolo"], 1, caso["corte"], rotulador=rotulador,
-                                         modelo="llm-falso", **args)
-
-    def assertValida(self, saida, usar_papeis=True):
-        self.assertEqual(contrato.erros_schema(saida), [])
-        self.assertEqual(contrato.erros_semanticos(saida, usar_papeis=usar_papeis), [])
-
-    def test_baseline_cosan_partes_de_codigo_iguais_a_referencia(self):
-        saida = self.rodar("cosan")
-        ref = exemplo("cosan")
-        self.assertValida(saida, usar_papeis=False)
-        self.assertEqual(saida["status"], "ok")
-        self.assertEqual(saida["agente"]["modelo"], baseline.MODELO_BASELINE)
-        for mine, theirs in zip(saida["evidencias"], ref["evidencias"]):
-            for campo in ("segmento_id", "trecho", "pagina", "char_inicio", "char_fim", "valores", "datas",
-                          "verificada_no_original"):
-                self.assertEqual(mine[campo], theirs[campo], f"{theirs['segmento_id']}.{campo}")
-            self.assertEqual(mine["papeis"], ["fato_evento"])
-        self.assertEqual(len(saida["evidencias"]), len(ref["evidencias"]))
-        self.assertEqual(saida["lacunas"], ["sem_valor_financeiro"])
-        self.assertEqual(saida["documento"]["sha256"], hashlib.sha256(PDF_FALSO).hexdigest())
-
-    def test_baseline_mrv_mantem_boilerplate_e_avisa_data_futura(self):
-        saida = self.rodar("mrv")
-        ref = exemplo("mrv")
-        self.assertValida(saida, usar_papeis=False)
-        self.assertEqual([e["segmento_id"] for e in saida["evidencias"]], ["p1.s1", "p1.s2", "p1.s3", "p1.s4", "p1.s5"])
-        for mine, theirs in zip(saida["evidencias"], ref["evidencias"]):
-            for campo in ("trecho", "char_inicio", "char_fim", "valores", "datas"):
-                self.assertEqual(mine[campo], theirs[campo], f"{theirs['segmento_id']}.{campo}")
-        self.assertEqual(saida["avisos"], ref["avisos"])
-        self.assertEqual(saida["lacunas"], [])
-
-    def test_com_rotulador_igual_a_referencia_a_saida_e_identica_ao_exemplo(self):
-        """Código + papéis da referência = exemplo do contrato, campo a campo (menos o bloco `agente`)."""
-        for nome in CASOS:
-            with self.subTest(caso=nome):
-                ref = exemplo(nome)
-                papeis = {e["segmento_id"]: e["papeis"] for e in ref["evidencias"]}  # s5 da MRV ausente = descartada
-                saida = self.rodar(nome, rotulador=lambda segs: papeis)
-                self.assertValida(saida)
-                # o PDF aqui é falso: o sha256 é o dele (o do PDF real é conferido em RealPdfTest)
-                self.assertEqual(saida["documento"]["sha256"], hashlib.sha256(PDF_FALSO).hexdigest())
-                saida["documento"]["sha256"] = ref["documento"]["sha256"]
-                self.assertEqual(sem_agente(saida), sem_agente(ref))
-
-    def test_rotulador_que_descarta_tudo(self):
-        saida = self.rodar("cosan", rotulador=lambda segs: {})
-        self.assertEqual(saida["status"], "evidencia_insuficiente")
-        self.assertEqual(saida["evidencias"], [])
-        self.assertEqual(contrato.erros_schema(saida), [])
-
-    def test_texto_insuficiente(self):
-        saida = self.rodar("cosan", paginas=[["Imagem escaneada"]] * 6)
-        self.assertEqual(saida["status"], "texto_insuficiente")
-        self.assertIn("OCR não aplicado", saida["motivo_status"])
-        self.assertEqual(contrato.erros_schema(saida), [])
-
-    def test_extracao_falha(self):
-        def quebra(_p):
-            raise extract.ExtracaoErro("pdftotext falhou")
-
-        saida = self.rodar("cosan", extrator=quebra)
-        self.assertEqual(saida["status"], "falha")
-        self.assertIn("extração", saida["motivo_status"])
-        self.assertEqual(contrato.erros_schema(saida), [])
-
-    def test_so_pagina_em_ingles(self):
-        ingles = [["The company informs that the meeting of the shareholders will be held in its own time and that "
-                   "the board of directors approved the terms of the transaction in the best interest of all."] * 3]
-        saida = self.rodar("cosan", paginas=ingles)
-        self.assertEqual(saida["status"], "evidencia_insuficiente")
-        self.assertEqual(contrato.erros_schema(saida), [])
-
-    def test_pagina_vazia_gera_texto_parcial(self):
-        saida = self.rodar("cosan", paginas=paginas_fixture("cosan") + [[]])
-        self.assertEqual(saida["status"], "ok")
-        self.assertEqual([a["codigo"] for a in saida["avisos"]], ["texto_parcial"])
-        self.assertIsNone(saida["avisos"][0]["evidencia"])
-        self.assertValida(saida, usar_papeis=False)
-
-    def test_documento_fora_do_corpus_tem_documento_parcial_valido(self):
-        saida = pipeline.gerar_baseline("INEXISTENTE", 1, "2025-01-01", manifesto=self.tmp / "nao_existe.sqlite",
-                                        extrator=lambda _p: [])
-        self.assertEqual(saida["status"], "falha")
-        self.assertEqual(saida["documento"]["sha256"], None)
-        self.assertEqual(contrato.erros_schema(saida), [])
-
-    def test_versao_nao_vigente_vira_aviso_na_saida(self):
-        manifesto = self.tmp / "m.sqlite"
-        sha = hashlib.sha256(PDF_FALSO).hexdigest()
-        criar_manifesto(manifesto, [{"protocol": "P1", "version": "1", "local_path": "doc.pdf", "sha256": sha},
-                                    {"protocol": "P1", "version": "2", "status": "pending"}])
-        saida = pipeline.gerar_baseline("P1", 1, "2025-02-10", manifesto=manifesto, raiz=self.tmp, dir_ipe=self.tmp,
-                                        extrator=lambda _p: paginas_fixture("cosan"))
-        self.assertEqual(saida["status"], "ok")
-        self.assertEqual([a["codigo"] for a in saida["avisos"]], ["versao_nao_vigente"])
-        self.assertValida(saida, usar_papeis=False)
-
-    def test_data_corte_obrigatoria_e_iso(self):
-        for corte in ("", "10/02/2025", None):
-            with self.subTest(corte=corte), self.assertRaises(ValueError):
-                pipeline.gerar_baseline("P1", 1, corte, extrator=lambda _p: [])
-
-    def pipeline_tenda(self, paginas, layout):
-        meta = {"categoria": "Fato Relevante", "assunto": "Guidance", "codigo_cvm": "21148", "data_entrega": "2025-08-07"}
-        return pipeline.gerar_baseline("TENDA-P1", 1, "2025-08-07", arquivo_local=self.pdf, metadados=meta,
-                                       manifesto=self.tmp / "nao_existe.sqlite",
-                                       extrator=lambda _p: paginas, layout_extrator=lambda _p: layout)
-
-    def test_tabela_e_evidencia_comum_sem_campos_novos(self):
-        """Contrato congelado: tabela é uma evidência com os mesmos campos de qualquer sentença."""
-        saida = self.pipeline_tenda(paginas_fixture("tenda"), layout_fixture("tenda"))
-        self.assertValida(saida, usar_papeis=False)
-        campos = {"segmento_id", "trecho", "pagina", "char_inicio", "char_fim", "papeis", "valores", "datas",
-                  "verificada_no_original"}
-        self.assertTrue(all(set(e) == campos for e in saida["evidencias"]))
-        tabelas = [e for e in saida["evidencias"] if e["trecho"].startswith("Limites de")]
-        self.assertEqual([e["segmento_id"] for e in tabelas], ["p1.s4", "p1.s7"])
-        self.assertTrue(all(e["verificada_no_original"] and e["valores"] == [] for e in tabelas))  # número nu fora
-
-    def test_tabela_com_ordem_confiavel_nao_gera_aviso(self):
-        saida = self.pipeline_tenda(paginas_fixture("tenda"), layout_fixture("tenda"))
-        self.assertEqual([a for a in saida["avisos"] if a["codigo"] == "texto_parcial"], [])
-
-    def test_tabela_com_ordem_duvidosa_gera_aviso_apontando_o_segmento(self):
-        saida = self.pipeline_tenda(paginas_fixture("tenda_p2"), layout_fixture("tenda_p2"))
-        self.assertValida(saida, usar_papeis=False)
-        avisos = [a for a in saida["avisos"] if a["codigo"] == "texto_parcial"]
-        self.assertEqual(len(avisos), 1)
-        self.assertEqual(avisos[0]["evidencia"], "p1.s1")
-        self.assertIn("fora da ordem de leitura", avisos[0]["detalhe"])
-        tabela = next(e for e in saida["evidencias"] if e["segmento_id"] == "p1.s1")
-        self.assertTrue(tabela["trecho"].endswith("289,4 Atual* Consolidado"))  # o trecho segue literal, e ambíguo
-
-    def test_sem_layout_nao_ha_aviso_de_ordem(self):
-        saida = self.pipeline_tenda(paginas_fixture("tenda_p2"), None)
-        self.assertEqual([a for a in saida["avisos"] if a["codigo"] == "texto_parcial"], [])
-
-    def test_aviso_de_ordem_some_se_o_rotulador_descarta_a_tabela(self):
-        papeis_vazio = lambda segs: {s.segmento_id: (["fato_evento"] if not s.trecho.startswith("Limites de") else []) for s in segs}
-        meta = {"categoria": "Fato Relevante", "assunto": "x", "codigo_cvm": "1", "data_entrega": "2025-08-07"}
-        saida = pipeline.gerar_evidencias("P", 1, "2025-08-07", rotulador=papeis_vazio, modelo="falso", usar_papeis=False,
-                                          arquivo_local=self.pdf, metadados=meta, manifesto=self.tmp / "nao_existe.sqlite",
-                                          extrator=lambda _p: paginas_fixture("tenda_p2") + [["Texto de que trata o fato relevante em questão."]],
-                                          layout_extrator=lambda _p: layout_fixture("tenda_p2"))
-        self.assertEqual([a for a in saida["avisos"] if a["codigo"] == "texto_parcial"], [])  # descartada: sem aviso órfão
-
-    def test_layout_que_falha_nao_derruba_o_pipeline(self):
-        def quebra(_p):
-            raise extract.ExtracaoErro("pdftotext -layout falhou")
-
-        saida = self.rodar("cosan", layout_extrator=quebra)
-        self.assertEqual(saida["status"], "ok")
-        self.assertEqual([a for a in saida["avisos"] if a["codigo"] == "texto_parcial"], [])
-
-    def test_layout_desligado(self):
-        self.assertEqual(self.rodar("cosan", layout_extrator=None)["status"], "ok")
-
-    def test_idioma_misto_gera_aviso_texto_parcial(self):
-        saida = pipeline.gerar_baseline("CPFL-P1", 1, "2025-10-16", arquivo_local=self.pdf,
-                                        metadados={"categoria": "Fato Relevante", "assunto": "Renúncia",
-                                                   "codigo_cvm": "18660", "data_entrega": "2025-10-16"},
-                                        manifesto=self.tmp / "nao_existe.sqlite",
-                                        extrator=lambda _p: paginas_fixture("cpfl"), layout_extrator=None)
-        self.assertValida(saida, usar_papeis=False)
-        misto = [a for a in saida["avisos"] if a["codigo"] == "texto_parcial"]
-        self.assertEqual(len(misto), 1)
-        self.assertIn("português e inglês", misto[0]["detalhe"])
-        self.assertIn(misto[0]["evidencia"], {e["segmento_id"] for e in saida["evidencias"]})
-        self.assertIn("carta de renúncia", " ".join(e["trecho"] for e in saida["evidencias"]))
-
-    def test_sem_campos_cortados_e_duracao_preenchida(self):
-        saida = self.rodar("cosan")
-        self.assertEqual(set(saida["agente"]["duracao_ms"]), {"extracao", "llm", "verificacao"})
-        self.assertEqual(saida["modo"], "completo")
-
-    def test_cli_exige_baseline(self):
-        from evidencias.__main__ import main
-
-        with self.assertRaises(SystemExit) as ctx, contextlib.redirect_stderr(io.StringIO()):
-            main(["--protocolo", "x", "--data-corte", "2025-01-01"])
-        self.assertEqual(ctx.exception.code, 2)
-
-
-@unittest.skipUnless(shutil.which("pdftotext"), "poppler (pdftotext) não instalado")
-class RealPdfTest(unittest.TestCase):
-    """Poppler de verdade em 2 PDFs de tmp/ (ignorado pelo Git). Pulado se os PDFs não existirem."""
-
-    PDFS = {"cosan": RAIZ / "tmp/evidencias_proto/cases/cosan_incendio_moove.pdf",
-            "mrv": RAIZ / "tmp/evidencias_proto/cases/mrv_impairment_resia.pdf"}
-
-    def test_pdf_real_reproduz_o_exemplo_nas_partes_de_codigo(self):
-        for nome, pdf in self.PDFS.items():
-            with self.subTest(caso=nome):
-                if not pdf.exists():
-                    self.skipTest(f"{pdf.name} ausente")
-                ref = exemplo(nome)
-                saida = pipeline.gerar_baseline(CASOS[nome]["protocolo"], 1, CASOS[nome]["corte"], arquivo_local=pdf,
-                                                metadados=metadados_de(ref), manifesto=Path("/nao/existe.sqlite"))
-                self.assertEqual(saida["status"], "ok")
-                self.assertEqual(saida["documento"], ref["documento"])  # inclui o sha256 do PDF real
-                self.assertEqual(contrato.erros_schema(saida), [])
-                mine = {e["segmento_id"]: e for e in saida["evidencias"]}
-                for theirs in ref["evidencias"]:
-                    for campo in ("trecho", "pagina", "char_inicio", "char_fim", "valores", "datas"):
-                        self.assertEqual(mine[theirs["segmento_id"]][campo], theirs[campo])
-                self.assertEqual(saida["avisos"], ref["avisos"])
-
-    def test_pdf_real_tenda_e_bb_com_layout(self):
-        casos = {"tenda": RAIZ / "tmp/evidencias_proto/cases2/tenda_guidance.pdf",
-                 "bb": RAIZ / "tmp/evidencias_proto/cases/bb_payout.pdf"}
-        for nome, pdf in casos.items():
-            with self.subTest(caso=nome):
-                if not pdf.exists():
-                    self.skipTest(f"{pdf.name} ausente")
-                saida = pipeline.gerar_baseline("P-" + nome, 1, "2025-12-31", arquivo_local=pdf,
-                                                metadados={"categoria": "Fato Relevante", "assunto": nome,
-                                                           "codigo_cvm": "1", "data_entrega": "2025-12-31"},
-                                                manifesto=Path("/nao/existe.sqlite"))
-                self.assertEqual(saida["status"], "ok")
-                self.assertEqual(contrato.erros_schema(saida), [])
-                self.assertEqual(contrato.erros_semanticos(saida, usar_papeis=False), [])
-                self.assertTrue(all("tipo_segmento" not in e and "tabela_layout" not in e for e in saida["evidencias"]))
-                ordem = [a for a in saida["avisos"] if "fora da ordem" in a["detalhe"]]
-                # tenda: só a tabela da p2 (as da p1 estão em ordem); bb: a tabela de datas
-                self.assertEqual(len(ordem), 1)
-                self.assertEqual(ordem[0]["evidencia"], {"tenda": "p2.s1", "bb": "p1.s4"}[nome])
 
 
 if __name__ == "__main__":

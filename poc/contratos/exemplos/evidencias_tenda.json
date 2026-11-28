@@ -1,0 +1,407 @@
+{
+  "schema_version": "2.0",
+  "status": "ok",
+  "motivo_status": null,
+  "data_corte": "2025-08-07",
+  "modo": "completo",
+  "agente": {
+    "modelo": "referencia-manual-claude-sonnet-5-5",
+    "prompt_hash": "e17c2cb3b7ba692e1f663c002071cb3af4ea0d60936d15b5d1e49813e919193e",
+    "extracao": "poppler-pdftotext",
+    "ocr_aplicado": false,
+    "duracao_ms": {
+      "extracao": 33,
+      "llm": 9,
+      "verificacao": 2
+    }
+  },
+  "documento": {
+    "protocolo": "021148IPE070820250156772467-37",
+    "versao": 1,
+    "sha256": "f91840b4a0c329622a8a9b4f84211d4adf2930fc98bb46be65c2cbf401a53452",
+    "categoria": "Fato Relevante",
+    "assunto_declarado": "Revisão das projeções (Guidance) 2025",
+    "data_entrega": "2025-08-07",
+    "companhia": {
+      "codigo_cvm": "21148",
+      "nome": "CONSTRUTORA TENDA S/A"
+    }
+  },
+  "evento_classe": {
+    "taxonomia": "cvm44_art2/1.0",
+    "codigos": [
+      "modificacao_projecoes"
+    ]
+  },
+  "evidencias": [
+    {
+      "id": "ev1",
+      "papeis": [
+        "fato_evento"
+      ],
+      "descricao": "A Tenda informa a atualização das projeções (guidance) divulgadas anteriormente, em complemento ao Fato Relevante divulgado em 16 de dezembro de 2024.",
+      "segmentos": [
+        {
+          "pagina": 1,
+          "char_inicio": 148,
+          "char_fim": 714,
+          "trecho": "CONSTRUTORA TENDA S.A. (B3: TEND3) (“Companhia” ou “Tenda”) vem, em cumprimento ao disposto no §4º do artigo 157, da Lei nº 6.404, de 15 de dezembro de 1976, bem como à Instrução CVM nº 44, de 23 de agosto de 2021, e em complemento ao Fato Relevante divulgado em 16 de dezembro de 2024, informar aos seus acionistas e ao mercado em geral sobre a atualização das projeções anteriormente divulgadas, fundamentando-se na atual expectativa da Administração da Companhia, baseada em estudos internos realizados e nas condições econômico-financeiras do mercado de atuação."
+        }
+      ],
+      "valores": [],
+      "datas": [
+        {
+          "texto": "16 de dezembro de 2024",
+          "iso": "2024-12-16",
+          "posterior_ao_corte": false,
+          "segmento": 0
+        }
+      ],
+      "verificada_no_original": true
+    },
+    {
+      "id": "ev2",
+      "papeis": [
+        "quantificacao"
+      ],
+      "descricao": "Guidance 2025 de Margem Bruta Ajustada do segmento Tenda: faixa anterior de 34,0% a 36,0%; faixa atual de 36,0% a 37,0%; realizado em 6M25: 36,6%.",
+      "segmentos": [
+        {
+          "pagina": 1,
+          "char_inicio": 715,
+          "char_fim": 792,
+          "trecho": "Nesse contexto, apresentamos às seguintes projeções para o exercício de 2025:"
+        },
+        {
+          "pagina": 1,
+          "char_inicio": 793,
+          "char_fim": 1208,
+          "trecho": "Em relação a Margem Bruta Ajustada, entendida como a razão entre o resultado bruto do exercício e a receita líquida consolidada do exercício, anteriormente estimava-se uma oscilação entre o mínimo de 34,0% (trinta e quatro por cento) e o máximo de 36,0% (trinta e seis por cento) para o segmento Tenda, e entre o mínimo de 20,0% (vinte por cento) e o máximo de 24,0% (vinte e quatro por cento) para o segmento Alea."
+        },
+        {
+          "pagina": 1,
+          "char_inicio": 1209,
+          "char_fim": 1438,
+          "trecho": "Considerando a atualização das projeções, a estimativa para o segmento Tenda passou a oscilar entre o mínimo de 36,0% e o máximo de 37,0%, enquanto para o segmento Alea passou a oscilar entre o mínimo de 6,0% e o máximo de 10,0%."
+        },
+        {
+          "pagina": 1,
+          "char_inicio": 1439,
+          "char_fim": 1600,
+          "trecho": "Limites de Margem Bruta Ajustada (%) Anterior Atual Inferior Superior Inferior Superior Realizado 6M25 Tenda 34,0 36,0 36,0 37,0 36,6 ALEA 20,0 24,0 6,0 10,0 5,5"
+        }
+      ],
+      "valores": [
+        {
+          "texto": "34,0% (trinta e quatro por cento) e o máximo de 36,0%",
+          "tipo": "percentual",
+          "numero": 34,
+          "moeda": null,
+          "qualificador": "faixa",
+          "numero_max": 36,
+          "segmento": 1,
+          "explicito": true
+        },
+        {
+          "texto": "36,0% e o máximo de 37,0%",
+          "tipo": "percentual",
+          "numero": 36,
+          "moeda": null,
+          "qualificador": "faixa",
+          "numero_max": 37,
+          "segmento": 2,
+          "explicito": true
+        },
+        {
+          "texto": "36,6",
+          "tipo": "percentual",
+          "numero": 36.6,
+          "moeda": null,
+          "qualificador": "exato",
+          "segmento": 3,
+          "explicito": false
+        }
+      ],
+      "datas": [],
+      "verificada_no_original": true
+    },
+    {
+      "id": "ev3",
+      "papeis": [
+        "quantificacao"
+      ],
+      "descricao": "Guidance 2025 de Margem Bruta Ajustada do segmento Alea: faixa anterior de 20,0% a 24,0%; faixa atual de 6,0% a 10,0%; realizado em 6M25: 5,5%.",
+      "segmentos": [
+        {
+          "pagina": 1,
+          "char_inicio": 715,
+          "char_fim": 792,
+          "trecho": "Nesse contexto, apresentamos às seguintes projeções para o exercício de 2025:"
+        },
+        {
+          "pagina": 1,
+          "char_inicio": 793,
+          "char_fim": 1208,
+          "trecho": "Em relação a Margem Bruta Ajustada, entendida como a razão entre o resultado bruto do exercício e a receita líquida consolidada do exercício, anteriormente estimava-se uma oscilação entre o mínimo de 34,0% (trinta e quatro por cento) e o máximo de 36,0% (trinta e seis por cento) para o segmento Tenda, e entre o mínimo de 20,0% (vinte por cento) e o máximo de 24,0% (vinte e quatro por cento) para o segmento Alea."
+        },
+        {
+          "pagina": 1,
+          "char_inicio": 1209,
+          "char_fim": 1438,
+          "trecho": "Considerando a atualização das projeções, a estimativa para o segmento Tenda passou a oscilar entre o mínimo de 36,0% e o máximo de 37,0%, enquanto para o segmento Alea passou a oscilar entre o mínimo de 6,0% e o máximo de 10,0%."
+        },
+        {
+          "pagina": 1,
+          "char_inicio": 1439,
+          "char_fim": 1600,
+          "trecho": "Limites de Margem Bruta Ajustada (%) Anterior Atual Inferior Superior Inferior Superior Realizado 6M25 Tenda 34,0 36,0 36,0 37,0 36,6 ALEA 20,0 24,0 6,0 10,0 5,5"
+        }
+      ],
+      "valores": [
+        {
+          "texto": "20,0% (vinte por cento) e o máximo de 24,0%",
+          "tipo": "percentual",
+          "numero": 20,
+          "moeda": null,
+          "qualificador": "faixa",
+          "numero_max": 24,
+          "segmento": 1,
+          "explicito": true
+        },
+        {
+          "texto": "6,0% e o máximo de 10,0%",
+          "tipo": "percentual",
+          "numero": 6,
+          "moeda": null,
+          "qualificador": "faixa",
+          "numero_max": 10,
+          "segmento": 2,
+          "explicito": true
+        },
+        {
+          "texto": "5,5",
+          "tipo": "percentual",
+          "numero": 5.5,
+          "moeda": null,
+          "qualificador": "exato",
+          "segmento": 3,
+          "explicito": false
+        }
+      ],
+      "datas": [],
+      "verificada_no_original": true
+    },
+    {
+      "id": "ev4",
+      "papeis": [
+        "quantificacao"
+      ],
+      "descricao": "Guidance 2025 de Vendas Líquidas do segmento Tenda: faixa anterior de R$ 3.800,0 milhões a R$ 4.000,0 milhões; faixa atual de R$ 4.100,0 milhões a R$ 4.300,0 milhões; realizado em 6M25: R$ 2.039,8 milhões.",
+      "segmentos": [
+        {
+          "pagina": 1,
+          "char_inicio": 715,
+          "char_fim": 792,
+          "trecho": "Nesse contexto, apresentamos às seguintes projeções para o exercício de 2025:"
+        },
+        {
+          "pagina": 1,
+          "char_inicio": 1601,
+          "char_fim": 2244,
+          "trecho": "No que tange às Vendas Líquidas, definidas como o resultado da subtração entre as vendas brutas do exercício e os distratos realizados do exercício, ajustados todos os valores à participação societária da Tenda, anteriormente se estimava uma oscilação entre o mínimo de R$ 3.800,0 milhões e o máximo de R$ 4.000,0 milhões, e para Alea uma oscilação entre o mínimo de R$ 700,0 milhões e o máximo de R$ 800,0 milhões. Com a atualização das projeções, atualmente se estima uma oscilação entre o mínimo de R$ 4.100,0 milhões e o máximo de R$ 4.300,0 milhões para o segmento Tenda, enquanto para o segmento Alea não houve alteração neste indicador."
+        },
+        {
+          "pagina": 1,
+          "char_inicio": 2245,
+          "char_fim": 2431,
+          "trecho": "Limites de Vendas Líquidas (R$ Milhões) Anterior Atual Inferior Superior Inferior Superior Realizado 6M25 Tenda 3.800,0 4.000,0 4.100,0 4.300,0 2.039,8 ALEA 700,0 800,0 700,0 800,0 244,5"
+        }
+      ],
+      "valores": [
+        {
+          "texto": "R$ 3.800,0 milhões e o máximo de R$ 4.000,0 milhões",
+          "tipo": "monetario",
+          "numero": 3800000000,
+          "moeda": "BRL",
+          "qualificador": "faixa",
+          "numero_max": 4000000000,
+          "segmento": 1,
+          "explicito": true
+        },
+        {
+          "texto": "R$ 4.100,0 milhões e o máximo de R$ 4.300,0 milhões",
+          "tipo": "monetario",
+          "numero": 4100000000,
+          "moeda": "BRL",
+          "qualificador": "faixa",
+          "numero_max": 4300000000,
+          "segmento": 1,
+          "explicito": true
+        },
+        {
+          "texto": "2.039,8",
+          "tipo": "monetario",
+          "numero": 2039800000,
+          "moeda": "BRL",
+          "qualificador": "exato",
+          "segmento": 2,
+          "explicito": false
+        }
+      ],
+      "datas": [],
+      "verificada_no_original": true
+    },
+    {
+      "id": "ev5",
+      "papeis": [
+        "quantificacao"
+      ],
+      "descricao": "Guidance 2025 de Vendas Líquidas do segmento Alea: faixa anterior de R$ 700,0 milhões a R$ 800,0 milhões; faixa atual de R$ 700,0 milhões a R$ 800,0 milhões, sem alteração; realizado em 6M25: R$ 244,5 milhões.",
+      "segmentos": [
+        {
+          "pagina": 1,
+          "char_inicio": 715,
+          "char_fim": 792,
+          "trecho": "Nesse contexto, apresentamos às seguintes projeções para o exercício de 2025:"
+        },
+        {
+          "pagina": 1,
+          "char_inicio": 1601,
+          "char_fim": 2244,
+          "trecho": "No que tange às Vendas Líquidas, definidas como o resultado da subtração entre as vendas brutas do exercício e os distratos realizados do exercício, ajustados todos os valores à participação societária da Tenda, anteriormente se estimava uma oscilação entre o mínimo de R$ 3.800,0 milhões e o máximo de R$ 4.000,0 milhões, e para Alea uma oscilação entre o mínimo de R$ 700,0 milhões e o máximo de R$ 800,0 milhões. Com a atualização das projeções, atualmente se estima uma oscilação entre o mínimo de R$ 4.100,0 milhões e o máximo de R$ 4.300,0 milhões para o segmento Tenda, enquanto para o segmento Alea não houve alteração neste indicador."
+        },
+        {
+          "pagina": 1,
+          "char_inicio": 2245,
+          "char_fim": 2431,
+          "trecho": "Limites de Vendas Líquidas (R$ Milhões) Anterior Atual Inferior Superior Inferior Superior Realizado 6M25 Tenda 3.800,0 4.000,0 4.100,0 4.300,0 2.039,8 ALEA 700,0 800,0 700,0 800,0 244,5"
+        }
+      ],
+      "valores": [
+        {
+          "texto": "R$ 700,0 milhões e o máximo de R$ 800,0 milhões",
+          "tipo": "monetario",
+          "numero": 700000000,
+          "moeda": "BRL",
+          "qualificador": "faixa",
+          "numero_max": 800000000,
+          "segmento": 1,
+          "explicito": true
+        },
+        {
+          "texto": "244,5",
+          "tipo": "monetario",
+          "numero": 244500000,
+          "moeda": "BRL",
+          "qualificador": "exato",
+          "segmento": 2,
+          "explicito": false
+        }
+      ],
+      "datas": [],
+      "verificada_no_original": true
+    },
+    {
+      "id": "ev6",
+      "papeis": [
+        "quantificacao"
+      ],
+      "descricao": "Guidance 2025 de Resultado Líquido: faixa anterior do segmento Tenda de R$ 360,0 milhões a R$ 380,0 milhões e do segmento Alea de zero a R$ 20,0 milhões; faixa atual do Consolidado de R$ 360,0 milhões a R$ 400,0 milhões, excluindo resultados de operações de swap; realizado em 6M25: Tenda R$ 334,8 milhões e Consolidado R$ 289,4 milhões.",
+      "segmentos": [
+        {
+          "pagina": 1,
+          "char_inicio": 2432,
+          "char_fim": 3310,
+          "trecho": "Por fim, para o Resultado Líquido, entendido como o lucro ou prejuízo apurado no exercício, após a dedução de todas as despesas operacionais, financeiras e tributárias, estimava-se uma oscilação entre o mínimo de R$ 360,0 milhões e o máximo de R$ 380,0 milhões para o segmento Tenda, e entre o mínimo de zero e o máximo de R$ 20,0 milhões para o segmento Alea. Considerando as mudanças das projeções, a atualização agora considera o Resultado Líquido do Consolidado, e os limites passam a oscilar entre o mínimo de R$ 360,0 milhões e o máximo de R$ 400,0 milhões. Esses efeitos combinados não mudam nossa expectativa de lucro do ano, no entanto, optamos por unificar o guidance de lucro desses segmentos, sem alterar a combinação anterior, que permanece entre R$ 360 e R$ 400 milhões de lucro em 2025, excluindo resultados de operações de swap atualmente detidas pela Companhia."
+        },
+        {
+          "pagina": 2,
+          "char_inicio": 0,
+          "char_fim": 197,
+          "trecho": "Limites de Resultado Líquido (R$ milhões) Anterior Inferior Superior Realizado 6M25 Tenda 360,0 380,0 334,8 ALEA 0,0 20,0 -45,4 Inferior Superior Realizado 6M25 360,0 400,0 289,4 Atual* Consolidado"
+        }
+      ],
+      "valores": [
+        {
+          "texto": "R$ 360,0 milhões e o máximo de R$ 380,0 milhões",
+          "tipo": "monetario",
+          "numero": 360000000,
+          "moeda": "BRL",
+          "qualificador": "faixa",
+          "numero_max": 380000000,
+          "segmento": 0,
+          "explicito": true
+        },
+        {
+          "texto": "R$ 20,0 milhões",
+          "tipo": "monetario",
+          "numero": 20000000,
+          "moeda": "BRL",
+          "qualificador": "exato",
+          "segmento": 0,
+          "explicito": true
+        },
+        {
+          "texto": "R$ 360,0 milhões e o máximo de R$ 400,0 milhões",
+          "tipo": "monetario",
+          "numero": 360000000,
+          "moeda": "BRL",
+          "qualificador": "faixa",
+          "numero_max": 400000000,
+          "segmento": 0,
+          "explicito": true
+        },
+        {
+          "texto": "334,8",
+          "tipo": "monetario",
+          "numero": 334800000,
+          "moeda": "BRL",
+          "qualificador": "exato",
+          "segmento": 1,
+          "explicito": false
+        },
+        {
+          "texto": "289,4",
+          "tipo": "monetario",
+          "numero": 289400000,
+          "moeda": "BRL",
+          "qualificador": "exato",
+          "segmento": 1,
+          "explicito": false
+        }
+      ],
+      "datas": [],
+      "verificada_no_original": true
+    },
+    {
+      "id": "ev7",
+      "papeis": [
+        "condicao_ou_incerteza"
+      ],
+      "descricao": "As estimativas e projeções estão sujeitas a diversos riscos e incertezas e dependem das condições de mercado, do desempenho da economia brasileira e de outros fatores, podendo ser objeto de revisão.",
+      "segmentos": [
+        {
+          "pagina": 2,
+          "char_inicio": 273,
+          "char_fim": 783,
+          "trecho": "As estimativas e projeções supramencionadas estão sujeitas a diversos riscos e incertezas, fundamentando-se nas informações atualmente disponíveis. Conforme exposto, estas projeções dependem substancialmente das condições de mercado, do desempenho da economia brasileira, dos setores de negócios em que a Companhia atua e dos mercados internacionais, estando, por conseguinte, passíveis de modificações. Em face de alterações substanciais nestes fatores, as projeções mencionadas poderão ser objeto de revisão."
+        }
+      ],
+      "valores": [],
+      "datas": [],
+      "verificada_no_original": true
+    }
+  ],
+  "lacunas": [
+    "sem_prazo_ou_duracao",
+    "sem_impacto_declarado",
+    "sem_mitigacao"
+  ],
+  "avisos": [
+    {
+      "codigo": "texto_parcial",
+      "evidencia": "ev6",
+      "detalhe": "a evidência usa uma tabela cujo trecho tem as células fora da ordem de leitura; a descrição foi escrita a partir da leitura alinhada: não associe números a rótulos ou colunas só pela ordem do trecho"
+    }
+  ]
+}

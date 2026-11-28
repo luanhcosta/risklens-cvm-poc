@@ -157,9 +157,103 @@ def derivar_lacunas(evidencias: list[dict], *, usar_papeis: bool = True) -> list
 
 
 def derivar_avisos(evidencias: list[dict], data_corte: str) -> list[dict]:
-    """Um aviso por data citada posterior ao corte (a data não é removida)."""
-    return [
-        {"codigo": "data_citada_posterior_ao_corte", "evidencia": ev["segmento_id"],
-         "detalhe": f"{d['iso']} > data_corte {data_corte}"}
-        for ev in evidencias for d in ev["datas"] if d["posterior_ao_corte"]
-    ]
+    """Um aviso por data posterior ao corte citada nos TRECHOS de cada evidência (e não só as que a descrição
+    menciona: a data futura não é removida nem some porque a descrição não a repetiu)."""
+    avisos = []
+    for ev in evidencias:
+        vistas = set()
+        for seg in ev["segmentos"]:
+            for d in extrair_datas(seg["trecho"], data_corte):
+                if d["posterior_ao_corte"] and d["iso"] not in vistas:
+                    vistas.add(d["iso"])
+                    avisos.append({"codigo": "data_citada_posterior_ao_corte", "evidencia": ev["id"],
+                                   "detalhe": f"{d['iso']} > data_corte {data_corte}"})
+    return avisos
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Descrição da evidência (texto do LLM) x trechos literais: tudo que a descrição afirma em número ou data
+# precisa existir nos trechos citados. A descrição só reformula; não cria número.
+# ---------------------------------------------------------------------------------------------------------
+_RE_TOKEN_NUMERO = re.compile(r"\d+(?:[.,]\d+)*")
+
+
+def tokens_numericos(texto: str) -> list[str]:
+    return _RE_TOKEN_NUMERO.findall(texto)
+
+
+def _regex_token(token: str) -> re.Pattern:
+    return re.compile(r"(?<![\d.,])" + re.escape(token) + r"(?!\d|[.,]\d)")
+
+
+def conferir_descricao(descricao: str, textos: list[str]) -> list[str]:
+    """Problemas da descrição: números ou datas que não aparecem nos trechos citados. Lista vazia = ok."""
+    junto = " ".join(textos)
+    problemas = [f"o número {tok!r} da descrição não aparece nos trechos citados"
+                 for tok in dict.fromkeys(tokens_numericos(descricao)) if not _regex_token(tok).search(junto)]
+    for d in extrair_datas(descricao, "9999-12-31"):
+        if d["texto"].casefold() not in junto.casefold():
+            problemas.append(f"a data {d['texto']!r} da descrição não aparece nos trechos citados")
+    return problemas
+
+
+def _chave_valor(v: dict) -> tuple:
+    return (v["tipo"], v["moeda"], v["numero"], v.get("numero_max"))
+
+
+def _achar_literal(textos: list[str], tokens: list[str]) -> tuple[int, str] | None:
+    """Primeiro segmento que contém os números (em ordem) como texto literal; devolve (índice, trecho literal)."""
+    for i, texto in enumerate(textos):
+        pos, spans = 0, []
+        for tok in tokens:
+            m = _regex_token(tok).search(texto, pos)
+            if not m:
+                break
+            spans.append(m.span())
+            pos = m.end()
+        else:
+            return i, texto[spans[0][0]:spans[-1][1]]
+    return None
+
+
+def valores_da_evidencia(descricao: str, textos: list[str]) -> list[dict]:
+    """`valores` da evidência = o que a DESCRIÇÃO menciona e o CÓDIGO confirma nos trechos.
+
+    - `explicito = True`: o valor foi lido do trecho por regex, com moeda ou % colados ao número ("R$ 4.100,0");
+    - `explicito = False`: número nu de tabela ("36,6") cujo tipo e unidade vêm da LEITURA da descrição; o número
+      existe literalmente no trecho (`texto` é o literal), mas a unidade é leitura do LLM.
+    `segmento` é o índice, em `segmentos`, do trecho que confirma.
+    """
+    candidatos = [(i, v) for i, t in enumerate(textos) for v in extrair_valores(t)]
+    saida, vistos = [], set()
+    for vd in extrair_valores(descricao):
+        achado = next(((i, v) for i, v in candidatos if _chave_valor(v) == _chave_valor(vd)), None)
+        if achado:
+            i, v = achado
+            item = {**v, "segmento": i, "explicito": True}
+        else:
+            lit = _achar_literal(textos, tokens_numericos(vd["texto"]))
+            if not lit:
+                continue  # sem confirmação literal: não entra (a descrição já foi conferida; aqui é só rede de proteção)
+            i, literal = lit
+            item = {k: vd[k] for k in ("tipo", "numero", "moeda", "qualificador") if k in vd}
+            if "numero_max" in vd:
+                item["numero_max"] = vd["numero_max"]
+            item = {"texto": literal, **item, "segmento": i, "explicito": False}
+        chave = (item["segmento"], item["texto"], item["explicito"])
+        if chave not in vistos:
+            vistos.add(chave)
+            saida.append(item)
+    return saida
+
+
+def datas_da_evidencia(descricao: str, textos: list[str], data_corte: str) -> list[dict]:
+    """`datas` da evidência = datas dos trechos (por código) cujo texto a descrição repete."""
+    desc = descricao.casefold()
+    saida, vistas = [], set()
+    for i, texto in enumerate(textos):
+        for d in extrair_datas(texto, data_corte):
+            if d["texto"].casefold() in desc and d["iso"] not in vistas:
+                vistas.add(d["iso"])
+                saida.append({**d, "segmento": i})
+    return saida

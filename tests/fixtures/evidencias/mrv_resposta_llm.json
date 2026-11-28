@@ -1,0 +1,66 @@
+{
+ "evento_classe": {
+  "codigos": [
+   "mudanca_composicao_patrimonio",
+   "modificacao_projecoes"
+  ]
+ },
+ "evidencias": [
+  {
+   "papeis": [
+    "fato_evento"
+   ],
+   "descricao": "A MRV comunica que, na revisão estratégica da sua subsidiária Resia, nos Estados Unidos, definiu os imóveis contemplados no plano de desinvestimento, classificados como “disponíveis para venda”, e iniciou estudos para a realização, conforme aplicável, do impairment. O texto cita o Fato Relevante divulgado em 5 de dezembro de 2025.",
+   "segmentos": [
+    {
+     "pagina": 1,
+     "inicio": "Belo Horizonte, 11 de julho de 2025 —",
+     "fim": "estudos para a realização, conforme aplicável, do impairment."
+    }
+   ]
+  },
+  {
+   "papeis": [
+    "quantificacao",
+    "impacto_declarado",
+    "condicao_ou_incerteza"
+   ],
+   "descricao": "A Companhia reconheceu redução no valor contábil na recuperabilidade dos ativos classificados como “disponíveis para venda” de até US$ 144 milhões, que será refletida, após avaliação por empresa de auditoria independente, nas informações financeiras do período encerrado em 30 de junho de 2025.",
+   "segmentos": [
+    {
+     "pagina": 1,
+     "inicio": "Diante das informações recebidas e análises efetuadas baseando-se",
+     "fim": "período encerrado em 30 de junho de 2025."
+    }
+   ]
+  },
+  {
+   "papeis": [
+    "quantificacao",
+    "impacto_declarado"
+   ],
+   "descricao": "Ao final do período de execução do plano, a companhia terá gerado aproximadamente US$ 493 milhões de caixa, reduzindo a alavancagem em US$ 365 milhões após retornar US$ 128 milhões de capital aos investidores dos projetos.",
+   "segmentos": [
+    {
+     "pagina": 1,
+     "inicio": "Ao final do período de execução deste plano,",
+     "fim": "128 milhões de capital aos investidores dos projetos."
+    }
+   ]
+  },
+  {
+   "papeis": [
+    "quantificacao",
+    "prazo"
+   ],
+   "descricao": "A Companhia atualizará o guidance de geração de caixa da Resia de US$ 270 milhões em 2025 para R$ 493 milhões até o final de 2026, correspondentes a uma redução da dívida líquida de US$ 365 milhões.",
+   "segmentos": [
+    {
+     "pagina": 1,
+     "inicio": "Com a atualização do plano estratégico da Resia",
+     "fim": "redução da dívida líquida de US$ 365 milhões."
+    }
+   ]
+  }
+ ]
+}

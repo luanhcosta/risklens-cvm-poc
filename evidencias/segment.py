@@ -1,5 +1,11 @@
 """Segmentação do corpo de cada página: sentenças e tabelas, só em português.
 
+ATENÇÃO (contrato v2.0): este módulo NÃO é mais etapa de entrada do LLM. O LLM lê o documento inteiro e cria as
+evidências (ver extrator.py). Aqui ficam as ferramentas de apoio que continuam úteis:
+- `tabelas_detectadas`: acha tabelas (pelo layout) e diz se a ordem de leitura do texto normal é confiável;
+- `segmentar`: usado só como INSTRUMENTO DE MEDIDA (cobertura das evidências, diagnostico.py);
+- `idioma_do_texto`: usado para rejeitar trechos citados em inglês.
+
 Opera sobre as linhas normalizadas (ver extract.py); o texto do `-layout` é opcional e só serve às tabelas.
 Ids estáveis: `p{pagina}.s{n}` (n conta TODAS as sentenças e tabelas do corpo da página, na ordem em que
 aparecem, inclusive as descartadas por idioma: o id não depende do classificador de idioma).
@@ -389,3 +395,25 @@ def segmentar(paginas: list[list[str]], idioma_alvo: str = "pt",
                 assert seg.conferido(), f"offset inconsistente em {seg.segmento_id}"
                 segmentos.append(seg)
     return segmentos
+
+
+def tabelas_detectadas(paginas: list[list[str]], paginas_layout: list[str] | None = None) -> list[dict]:
+    """Tabelas do corpo de cada página, com os offsets no texto normalizado, o texto alinhado do `-layout` (se
+    houver) e se a ordem de leitura do texto normal é confiável (`None` = desconhecida, sem layout)."""
+    saida = []
+    for numero, linhas in enumerate(paginas, 1):
+        if not linhas:
+            continue
+        inicios, pos = [], 0
+        for linha in linhas:
+            inicios.append(pos)
+            pos += len(linha) + 1
+        ini, fim = limites_do_corpo(linhas)
+        layout_pagina = paginas_layout[numero - 1] if paginas_layout and numero <= len(paginas_layout) else None
+        for a, b, tipo, layout in _trechos_da_pagina(linhas, ini, fim, layout_pagina):
+            if tipo != "tabela":
+                continue
+            saida.append({"pagina": numero, "char_inicio": inicios[a], "char_fim": inicios[b - 1] + len(linhas[b - 1]),
+                          "layout": layout,
+                          "ordem_confiavel": ordem_de_leitura_confiavel(linhas[a:b], layout) if layout else None})
+    return saida

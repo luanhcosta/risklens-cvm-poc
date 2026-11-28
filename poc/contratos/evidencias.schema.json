@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/luanhcosta/risklens-cvm-poc/poc/contratos/evidencias.schema.json",
-  "title": "Saída do agente de evidências (v1.0)",
+  "title": "Saída do agente de evidências (v2.0)",
   "description": "Fonte da verdade do esquema é poc/contratos/evidencias.md. Este arquivo e o .md mudam juntos; mudanças registradas no Histórico do .md.",
   "type": "object",
   "required": [
@@ -18,7 +18,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": "1.0"
+      "const": "2.0"
     },
     "status": {
       "enum": [
@@ -106,7 +106,7 @@
       "type": "object"
     },
     "evento_classe": {
-      "description": "OPCIONAL. Tipo do evento (nivel do documento), da taxonomia poc/contratos/taxonomia_evento.json (base: Res. CVM 44/2021, art. 2o, paragrafo unico). 1 a 3 codigos; o primeiro e o principal. Ausente quando status != ok ou sem LLM. Os codigos validos ficam no arquivo da taxonomia (conferidos por teste), nao neste schema.",
+      "description": "Tipo do evento (nível do documento), da taxonomia poc/contratos/taxonomia_evento.json (base: Res. CVM 44/2021, art. 2º, parágrafo único). 1 a 3 códigos; o primeiro é o principal. OBRIGATÓRIO quando status = ok; ausente quando status != ok. Os códigos válidos ficam no arquivo da taxonomia (conferidos por teste), não neste schema.",
       "type": "object",
       "required": [
         "taxonomia",
@@ -203,16 +203,26 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "ok"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "evento_classe"
+        ]
+      }
     }
   ],
   "$defs": {
     "data_iso": {
       "type": "string",
       "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
-    },
-    "segmento_id": {
-      "type": "string",
-      "pattern": "^p[0-9]+\\.s[0-9]+$"
     },
     "papel": {
       "enum": [
@@ -225,40 +235,23 @@
       ]
     },
     "evidencia": {
+      "description": "Um dado ou fato do documento, com os trechos literais que o sustentam. Não está presa a uma sentença.",
       "type": "object",
       "required": [
-        "segmento_id",
-        "trecho",
-        "pagina",
-        "char_inicio",
-        "char_fim",
+        "id",
         "papeis",
+        "descricao",
+        "segmentos",
         "valores",
         "datas",
         "verificada_no_original"
       ],
       "properties": {
-        "segmento_id": {
-          "$ref": "#/$defs/segmento_id"
-        },
-        "trecho": {
-          "type": "string",
-          "minLength": 1
-        },
-        "pagina": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "char_inicio": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "char_fim": {
-          "type": "integer",
-          "minimum": 1
+        "id": {
+          "$ref": "#/$defs/evidencia_id"
         },
         "papeis": {
-          "description": "1 a 3 papéis (1º = principal). Sentença sem papel é descartada e nunca aparece na saída.",
+          "description": "1 a 3 papéis (o primeiro é o principal).",
           "type": "array",
           "minItems": 1,
           "maxItems": 3,
@@ -267,19 +260,34 @@
             "$ref": "#/$defs/papel"
           }
         },
+        "descricao": {
+          "description": "Texto do LLM que reformula o que os trechos dizem. Todo número e toda data dele existem nos segmentos (conferido por código); não avalia nem conclui.",
+          "type": "string",
+          "minLength": 1
+        },
+        "segmentos": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/segmento"
+          }
+        },
         "valores": {
+          "description": "Valores que a descrição menciona e o código confirma nos segmentos.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/valor"
           }
         },
         "datas": {
+          "description": "Datas dos segmentos que a descrição repete.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/data_citada"
           }
         },
         "verificada_no_original": {
+          "description": "Todos os segmentos são idênticos ao texto da página.",
           "type": "boolean"
         }
       }
@@ -291,7 +299,9 @@
         "tipo",
         "numero",
         "moeda",
-        "qualificador"
+        "qualificador",
+        "segmento",
+        "explicito"
       ],
       "properties": {
         "texto": {
@@ -329,6 +339,15 @@
             "number",
             "null"
           ]
+        },
+        "segmento": {
+          "description": "Índice, em segmentos, do trecho que confirma o valor.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "explicito": {
+          "description": "true: moeda ou % colados ao número no trecho (lido por regex). false: número nu de tabela cuja unidade vem da LEITURA da descrição; o número existe literalmente no trecho, a unidade é leitura do LLM.",
+          "type": "boolean"
         }
       },
       "allOf": [
@@ -383,7 +402,8 @@
       "required": [
         "texto",
         "iso",
-        "posterior_ao_corte"
+        "posterior_ao_corte",
+        "segmento"
       ],
       "properties": {
         "texto": {
@@ -395,6 +415,11 @@
         },
         "posterior_ao_corte": {
           "type": "boolean"
+        },
+        "segmento": {
+          "description": "Índice, em segmentos, do trecho que contém a data.",
+          "type": "integer",
+          "minimum": 0
         }
       }
     },
@@ -414,10 +439,10 @@
           ]
         },
         "evidencia": {
-          "description": "segmento_id da evidência; null quando o aviso é do documento inteiro (ex.: versao_nao_vigente).",
+          "description": "id da evidência (ev1...); null quando o aviso é do documento inteiro (ex.: versao_nao_vigente).",
           "oneOf": [
             {
-              "$ref": "#/$defs/segmento_id"
+              "$ref": "#/$defs/evidencia_id"
             },
             {
               "type": "null"
@@ -540,6 +565,38 @@
               "type": "null"
             }
           ]
+        }
+      }
+    },
+    "evidencia_id": {
+      "type": "string",
+      "pattern": "^ev[0-9]+$"
+    },
+    "segmento": {
+      "description": "Trecho CONTÍGUO e LITERAL do texto normalizado de uma página: texto_pagina[char_inicio:char_fim] == trecho.",
+      "type": "object",
+      "required": [
+        "pagina",
+        "char_inicio",
+        "char_fim",
+        "trecho"
+      ],
+      "properties": {
+        "pagina": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "char_inicio": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "char_fim": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "trecho": {
+          "type": "string",
+          "minLength": 1
         }
       }
     }

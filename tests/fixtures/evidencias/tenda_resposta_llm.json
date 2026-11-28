@@ -1,0 +1,155 @@
+{
+ "evento_classe": {
+  "codigos": [
+   "modificacao_projecoes"
+  ]
+ },
+ "evidencias": [
+  {
+   "papeis": [
+    "fato_evento"
+   ],
+   "descricao": "A Tenda informa a atualização das projeções (guidance) divulgadas anteriormente, em complemento ao Fato Relevante divulgado em 16 de dezembro de 2024.",
+   "segmentos": [
+    {
+     "pagina": 1,
+     "inicio": "CONSTRUTORA TENDA S.A. (B3: TEND3)",
+     "fim": "condições econômico-financeiras do mercado de atuação."
+    }
+   ]
+  },
+  {
+   "papeis": [
+    "quantificacao"
+   ],
+   "descricao": "Guidance 2025 de Margem Bruta Ajustada do segmento Tenda: faixa anterior de 34,0% a 36,0%; faixa atual de 36,0% a 37,0%; realizado em 6M25: 36,6%.",
+   "segmentos": [
+    {
+     "pagina": 1,
+     "inicio": "Nesse contexto, apresentamos às seguintes projeções",
+     "fim": "para o exercício de 2025:"
+    },
+    {
+     "pagina": 1,
+     "inicio": "Em relação a Margem Bruta Ajustada",
+     "fim": "para o segmento Alea."
+    },
+    {
+     "pagina": 1,
+     "inicio": "Considerando a atualização das projeções, a estimativa para",
+     "fim": "máximo de 10,0%."
+    },
+    {
+     "pagina": 1,
+     "inicio": "Limites de Margem Bruta Ajustada (%)",
+     "fim": "ALEA 20,0 24,0 6,0 10,0 5,5"
+    }
+   ]
+  },
+  {
+   "papeis": [
+    "quantificacao"
+   ],
+   "descricao": "Guidance 2025 de Margem Bruta Ajustada do segmento Alea: faixa anterior de 20,0% a 24,0%; faixa atual de 6,0% a 10,0%; realizado em 6M25: 5,5%.",
+   "segmentos": [
+    {
+     "pagina": 1,
+     "inicio": "Nesse contexto, apresentamos às seguintes projeções",
+     "fim": "para o exercício de 2025:"
+    },
+    {
+     "pagina": 1,
+     "inicio": "Em relação a Margem Bruta Ajustada",
+     "fim": "para o segmento Alea."
+    },
+    {
+     "pagina": 1,
+     "inicio": "Considerando a atualização das projeções, a estimativa para",
+     "fim": "máximo de 10,0%."
+    },
+    {
+     "pagina": 1,
+     "inicio": "Limites de Margem Bruta Ajustada (%)",
+     "fim": "ALEA 20,0 24,0 6,0 10,0 5,5"
+    }
+   ]
+  },
+  {
+   "papeis": [
+    "quantificacao"
+   ],
+   "descricao": "Guidance 2025 de Vendas Líquidas do segmento Tenda: faixa anterior de R$ 3.800,0 milhões a R$ 4.000,0 milhões; faixa atual de R$ 4.100,0 milhões a R$ 4.300,0 milhões; realizado em 6M25: R$ 2.039,8 milhões.",
+   "segmentos": [
+    {
+     "pagina": 1,
+     "inicio": "Nesse contexto, apresentamos às seguintes projeções",
+     "fim": "para o exercício de 2025:"
+    },
+    {
+     "pagina": 1,
+     "inicio": "No que tange às Vendas Líquidas",
+     "fim": "não houve alteração neste indicador."
+    },
+    {
+     "pagina": 1,
+     "inicio": "Limites de Vendas Líquidas (R$ Milhões)",
+     "fim": "ALEA 700,0 800,0 700,0 800,0 244,5"
+    }
+   ]
+  },
+  {
+   "papeis": [
+    "quantificacao"
+   ],
+   "descricao": "Guidance 2025 de Vendas Líquidas do segmento Alea: faixa anterior de R$ 700,0 milhões a R$ 800,0 milhões; faixa atual de R$ 700,0 milhões a R$ 800,0 milhões, sem alteração; realizado em 6M25: R$ 244,5 milhões.",
+   "segmentos": [
+    {
+     "pagina": 1,
+     "inicio": "Nesse contexto, apresentamos às seguintes projeções",
+     "fim": "para o exercício de 2025:"
+    },
+    {
+     "pagina": 1,
+     "inicio": "No que tange às Vendas Líquidas",
+     "fim": "não houve alteração neste indicador."
+    },
+    {
+     "pagina": 1,
+     "inicio": "Limites de Vendas Líquidas (R$ Milhões)",
+     "fim": "ALEA 700,0 800,0 700,0 800,0 244,5"
+    }
+   ]
+  },
+  {
+   "papeis": [
+    "quantificacao"
+   ],
+   "descricao": "Guidance 2025 de Resultado Líquido: faixa anterior do segmento Tenda de R$ 360,0 milhões a R$ 380,0 milhões e do segmento Alea de zero a R$ 20,0 milhões; faixa atual do Consolidado de R$ 360,0 milhões a R$ 400,0 milhões, excluindo resultados de operações de swap; realizado em 6M25: Tenda R$ 334,8 milhões e Consolidado R$ 289,4 milhões.",
+   "segmentos": [
+    {
+     "pagina": 1,
+     "inicio": "Por fim, para o Resultado Líquido",
+     "fim": "atualmente detidas pela Companhia."
+    },
+    {
+     "pagina": 2,
+     "inicio": "Limites de Resultado Líquido (R$ milhões)",
+     "fim": "289,4 Atual* Consolidado"
+    }
+   ]
+  },
+  {
+   "papeis": [
+    "condicao_ou_incerteza"
+   ],
+   "descricao": "As estimativas e projeções estão sujeitas a diversos riscos e incertezas e dependem das condições de mercado, do desempenho da economia brasileira e de outros fatores, podendo ser objeto de revisão.",
+   "segmentos": [
+    {
+     "pagina": 2,
+     "inicio": "As estimativas e projeções supramencionadas",
+     "fim": "poderão ser objeto de revisão."
+    }
+   ]
+  }
+ ]
+}
