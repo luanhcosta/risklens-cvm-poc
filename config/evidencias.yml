@@ -1,0 +1,11 @@
+# Agente de evidências: endpoint único compatível com a API da OpenAI (vLLM, llama.cpp, Ollama...).
+# Trocar de modelo/servidor = mudar base_url e modelo aqui. NÃO colocar segredos neste arquivo:
+# se o servidor exigir chave, aponte a variável de ambiente em api_key_env.
+llm:
+  base_url: http://localhost:8000/v1
+  modelo: CONFIGURAR            # nome do modelo servido (ainda não escolhido: ver bake-off no plano)
+  api_key_env: null             # ex.: RISKLENS_LLM_KEY
+  timeout_s: 300
+  temperatura: 0
+  max_tokens: 4096
+  response_format: json_schema  # json_schema (decodificação guiada) | json_object | none

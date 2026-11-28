@@ -1,0 +1,144 @@
+{
+  "schema_version": "2.0",
+  "status": "ok",
+  "motivo_status": null,
+  "data_corte": "2025-02-10",
+  "modo": "completo",
+  "agente": {
+    "modelo": "referencia-manual-claude-sonnet-5-5",
+    "prompt_hash": "e17c2cb3b7ba692e1f663c002071cb3af4ea0d60936d15b5d1e49813e919193e",
+    "extracao": "poppler-pdftotext",
+    "ocr_aplicado": false,
+    "duracao_ms": {
+      "extracao": 20,
+      "llm": 2,
+      "verificacao": 0
+    }
+  },
+  "documento": {
+    "protocolo": "019836IPE100220250104569805-67",
+    "versao": 1,
+    "sha256": "9398aa7498e341be7e703c066f4793ee9b9cef5d8ba331a75608b71335454f61",
+    "categoria": "Fato Relevante",
+    "assunto_declarado": "Incêndio em planta da Moove",
+    "data_entrega": "2025-02-10",
+    "companhia": {
+      "codigo_cvm": "19836",
+      "nome": "COSAN S.A."
+    }
+  },
+  "evento_classe": {
+    "taxonomia": "cvm44_art2/1.0",
+    "codigos": [
+      "outro"
+    ]
+  },
+  "evidencias": [
+    {
+      "id": "ev1",
+      "papeis": [
+        "fato_evento"
+      ],
+      "descricao": "A Cosan informa o incêndio ocorrido em 08 de fevereiro de 2025 em parte da planta da sua controlada Moove Lubricants Holdings, localizada na Ilha do Governador, no Rio de Janeiro.",
+      "segmentos": [
+        {
+          "pagina": 1,
+          "char_inicio": 107,
+          "char_fim": 474,
+          "trecho": "A COSAN S.A. (B3: CSAN3; NYSE: CSAN) (“Cosan” ou “Companhia”), em cumprimento ao disposto na Resolução CVM nº 44, de 23 de agosto de 2021, vem informar aos acionistas e ao mercado em geral sobre o incêndio ocorrido em parte da planta da sua controlada Moove Lubricants Holdings (“Moove”), em 08 de fevereiro de 2025, localizada na Ilha do Governador – Rio de Janeiro."
+        }
+      ],
+      "valores": [],
+      "datas": [
+        {
+          "texto": "08 de fevereiro de 2025",
+          "iso": "2025-02-08",
+          "posterior_ao_corte": false,
+          "segmento": 0
+        }
+      ],
+      "verificada_no_original": true
+    },
+    {
+      "id": "ev2",
+      "papeis": [
+        "impacto_declarado",
+        "mitigacao"
+      ],
+      "descricao": "O fogo atingiu parte da área produtiva e de salas administrativas que não estavam operantes no dia, e o combate ao fogo já foi finalizado pelo Corpo de Bombeiros.",
+      "segmentos": [
+        {
+          "pagina": 1,
+          "char_inicio": 475,
+          "char_fim": 632,
+          "trecho": "O combate ao fogo que atingiu parte da área produtiva e de salas administrativas que não estavam operantes no dia, já foi finalizado pelo Corpo de Bombeiros."
+        }
+      ],
+      "valores": [],
+      "datas": [],
+      "verificada_no_original": true
+    },
+    {
+      "id": "ev3",
+      "papeis": [
+        "impacto_declarado"
+      ],
+      "descricao": "A infraestrutura logística, a extensa área de tancagem e os armazéns não foram afetados.",
+      "segmentos": [
+        {
+          "pagina": 1,
+          "char_inicio": 633,
+          "char_fim": 716,
+          "trecho": "A infraestrutura logística, extensa área de tancagem e armazéns não foram afetados."
+        }
+      ],
+      "valores": [],
+      "datas": [],
+      "verificada_no_original": true
+    },
+    {
+      "id": "ev4",
+      "papeis": [
+        "mitigacao",
+        "impacto_declarado"
+      ],
+      "descricao": "Não há vítimas e todas as medidas de contenção para minimizar os impactos, inclusive ambientais, sociais e financeiros, foram adotadas.",
+      "segmentos": [
+        {
+          "pagina": 1,
+          "char_inicio": 717,
+          "char_fim": 859,
+          "trecho": "Não há vítimas e todas as medidas de contenção com vistas a minimizar os impactos, inclusive ambientais, sociais e financeiros foram adotadas."
+        }
+      ],
+      "valores": [],
+      "datas": [],
+      "verificada_no_original": true
+    },
+    {
+      "id": "ev5",
+      "papeis": [
+        "mitigacao",
+        "condicao_ou_incerteza"
+      ],
+      "descricao": "Um plano de contingência para avaliar e mitigar os eventuais impactos ao atendimento aos clientes da Moove já está em curso.",
+      "segmentos": [
+        {
+          "pagina": 1,
+          "char_inicio": 860,
+          "char_fim": 994,
+          "trecho": "Um plano de contingência visando a avaliação e mitigação dos eventuais impactos ao atendimento aos clientes da Moove já está em curso."
+        }
+      ],
+      "valores": [],
+      "datas": [],
+      "verificada_no_original": true
+    }
+  ],
+  "lacunas": [
+    "sem_valor_financeiro",
+    "sem_quantificacao",
+    "sem_prazo_ou_duracao"
+  ],
+  "avisos": []
+}
