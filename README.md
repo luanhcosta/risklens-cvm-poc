@@ -9,6 +9,8 @@ Fundação de dados e implementação do projeto RiskLens CVM para análise fina
 - Downloader Yahoo isolado (compatibilidade/diagnóstico): [`scripts/download_yahoo_market_data.py`](scripts/download_yahoo_market_data.py)
 - Checksums dos arquivos obtidos: [`data/SHA256SUMS`](data/SHA256SUMS)
 - Arquitetura, plano central e backlog: [`planejamento/README.md`](planejamento/README.md)
+- Fluxo posterior aos agentes, com validação, avaliação histórica e entrega final: [`docs/fluxo-decisao/README.md`](docs/fluxo-decisao/README.md)
+- Implementação inicial dos agentes de evidências e análise financeira: [`agents/README.md`](agents/README.md)
 
 Os arquivos brutos são mantidos localmente em `data/raw/` e ignorados pelo Git para evitar versionar centenas de megabytes de dados públicos reproduzíveis.
 
