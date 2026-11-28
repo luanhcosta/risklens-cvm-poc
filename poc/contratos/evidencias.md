@@ -51,7 +51,8 @@ Montado pelo orquestrador:
   },
   "evento_classe": {"taxonomia": "cvm44_art2/1.0", "codigos": ["…"]},   // presente sempre que status = ok; nível do documento; 1–3 códigos (1º = principal) de poc/contratos/taxonomia_evento.json; ver seção 6b
   "evidencias": [{
-    "segmento_id": "p1.s1",     // ÚNICO id da evidência: p{pagina}.s{n} = sentença n do corpo da página; estável entre execuções
+    "segmento_id": "p1.s1",     // ÚNICO id da evidência: p{pagina}.s{n} = segmento n (sentença ou tabela) do corpo da página; estável entre execuções
+    "tipo_segmento": "sentenca",// OPCIONAL: sentenca | tabela. Ausente = sentenca (o agente só emite o campo quando é "tabela")
     "trecho": "…",              // LITERAL, copiado pelo código do texto da página
     "pagina": 1, "char_inicio": 107, "char_fim": 474,   // offsets no texto normalizado da página (seção 5)
     "papeis": ["fato_evento"],  // 1–3 papéis (1º = principal); definições na seção 6
@@ -70,6 +71,9 @@ Montado pelo orquestrador:
 
 - **Texto normalizado da página** (base dos offsets): saída de `pdftotext -f N -l N` (sem `-layout`); cada linha com `strip`; linhas vazias descartadas; linhas unidas por **um espaço**. Offsets em code points, base 0, `char_fim` exclusivo. Vale `texto_pagina[char_inicio:char_fim] == trecho` (o código assere isso).
 - **Segmentação (código):** só páginas em português; cabeçalho (até a linha-título "FATO RELEVANTE"/"COMUNICADO AO MERCADO" + subtítulo em caixa alta) e rodapé (da linha "Cidade, data" em diante) ficam de fora; o corpo é dividido em sentenças.
+  - **Cabeçalho:** a linha-título é detectada sem distinguir maiúsculas ("Fato Relevante", "FATO RELEVANTE", "Comunicado ao Mercado"), só nas primeiras linhas da página e ignorando símbolos soltos; o que sobra da linha não pode começar em minúscula ("Fato Relevante divulgado em…" é texto, não título). Após o título, ficam de fora os subtítulos em caixa alta e até 3 linhas curtas sem pontuação final (ex.: "Março | 2025"). Sem linha-título reconhecida, o corpo é a página inteira.
+  - **Tabelas:** um bloco de linhas curtas com muitos números (mais a linha de título da tabela, ex.: "Limites de Margem Bruta Ajustada (%)") vira **um segmento só**, com `tipo_segmento = "tabela"`, e não é colado à prosa vizinha. O `trecho` é o texto das células na ordem de leitura do `pdftotext`, separadas por espaço (linhas e colunas **não** são reconstruídas). Prosa e tabelas compartilham a numeração `s{n}` da página, na ordem em que aparecem. O LLM rotula a tabela com `papeis` como qualquer segmento (provável `quantificacao`).
+  - **`valores` em tabelas:** só entram quando a moeda ou o `%` estão junto do número ("R$ 4.100,0", "12%"). **Números nus** ("34,0", "4.100,0") **não** entram em `valores`, **mesmo quando o título da tabela traz a unidade** ("(R$ Milhões)"), porque inferir a unidade pelo título arrisca errar a escala. Quem precisar desses números lê o `trecho`.
 - `trecho` é **literal**: nunca é reescrito nem resumido. O LLM devolve só rótulos (`papeis`).
 - `valores`, `datas`, `qualificador`, `lacunas` e `avisos` são derivados por **código** (regex e regras). Datas dentro de citação de norma ("Lei nº 6.404, de 15 de dezembro de 1976") são ignoradas.
 - **Derivação das `lacunas`:**
@@ -227,18 +231,18 @@ Notas para a análise:
 
 - **Garantido por código:** `trecho` literal e verificável no original, `pagina`, offsets, `verificada_no_original`, `valores`, `datas`, `lacunas`, `avisos`.
 - **Inferência de LLM (sujeita a erro):** apenas `papeis`, o descarte de boilerplate e o `evento_classe`.
-- **Limites conhecidos:** tabelas (ex.: guidance) saem achatadas numa sentença longa; o cabeçalho pode vazar para a primeira sentença em alguns layouts; PDF escaneado sem OCR devolve `texto_insuficiente`; só português; sem hora de entrega.
+- **Limites conhecidos:** tabelas (ex.: guidance) são um segmento próprio (`tipo_segmento = "tabela"`), mas a detecção é heurística (linhas curtas e numéricas) e o `trecho` não reconstrói linhas e colunas; **números nus de tabela não entram em `valores`** (nem com a unidade no título); sem linha-título reconhecida o cabeçalho pode vazar para a primeira sentença; PDF escaneado sem OCR devolve `texto_insuficiente`; só português; sem hora de entrega.
 
 ## 10. Estabilidade e mudanças esperadas
 
-- **Estável (pode desenvolver sem medo):** `segmento_id`, `trecho`, `pagina`, offsets, `valores`, `datas`, `status`, `avisos` e o formato de `lacunas`.
+- **Estável (pode desenvolver sem medo):** `segmento_id`, `tipo_segmento` (quando presente), `trecho`, `pagina`, offsets, `valores`, `datas`, `status`, `avisos` e o formato de `lacunas`.
 - **Pode mudar com ajuste pequeno:**
   - lista de `papeis` e de códigos de `lacunas` (acréscimo ou renome);
   - `evento_classe` e a taxonomia (`taxonomia_evento.json`): glosas e códigos podem ser refinados (a versão sobe; o formato do campo não muda);
   - novos `qualificador` (ex.: `faixa`, já previsto);
   - `fatos[]` estruturados em v1.1 (aditivo, só se a análise mostrar necessidade);
   - id `protocolo#p1.s2` quando houver evidência de outro documento (v2);
-  - tratamento de tabelas e campos extras de `documento`.
+  - tratamento de tabelas (hoje: segmento próprio, sem reconstruir linhas e colunas) e campos extras de `documento`.
 - **Versionamento:** adicionar campo mantém a versão; renomear ou remover sobe `schema_version`, e a mudança é registrada na seção 12.
 
 ## 11. Fatos do IPE úteis para quem analisa
@@ -255,3 +259,4 @@ Notas para a análise:
 - **v1.0 (28/11/2026):** publicado o JSON Schema (`evidencias.schema.json`) e os exemplos validados (`exemplos/`). Nenhum campo do esquema mudou. Esclarecimentos (não alteram a estrutura): o schema é **permissivo com campos extras**, então **consumidores devem ignorar campos desconhecidos**; `agente.duracao_ms` e `avisos[].evidencia` aceitam `null`, mas o agente real deve preenchê-los sempre que possível; `papeis` nunca é vazio na saída (vazio só existe internamente, para sentença descartada).
 - **v1.0 (28/11/2026), acréscimo:** quando `status != ok` o bloco `documento` só exige `protocolo` e `versao` (o documento pode não estar no corpus, então `sha256`, `categoria`, `assunto_declarado` e `data_entrega` podem vir `null`, e `companhia` pode faltar). Com `status = ok` o `documento` continua completo, como na seção 4. Consumidores devem checar `status` antes de ler `documento`.
 - **v1.0 (28/11/2026), acréscimo:** novo campo **opcional** `evento_classe` (seção 6b) e arquivo `poc/contratos/taxonomia_evento.json` (taxonomia baseada na Res. CVM 44/2021, art. 2º, parágrafo único). Exemplos e `evidencias.schema.json` atualizados (propriedade opcional). Nada foi renomeado nem removido; quem já consome o contrato pode ignorar o campo.
+- **v1.0 (28/11/2026), acréscimo:** novo campo **opcional** `evidencias[].tipo_segmento` (`sentenca` | `tabela`; ausente = `sentenca`; o agente só o emite quando é `tabela`). Blocos tabulares (ex.: guidance) agora são um segmento próprio, em vez de sentenças achatadas coladas à prosa, e o cabeçalho com título em caixa mista ("Fato Relevante") deixou de vazar para a primeira sentença (regras na seção 5). Efeitos: o `segmento_id` de documentos **com tabela** ou com cabeçalho em caixa mista pode mudar em relação ao que o agente emitia antes; os exemplos Cosan e MRV não mudaram. Números nus de tabela continuam fora de `valores` (seção 9). Consumidores que ignoram campos desconhecidos não precisam mudar nada.

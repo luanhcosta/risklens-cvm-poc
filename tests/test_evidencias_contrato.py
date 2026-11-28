@@ -163,6 +163,15 @@ class SchemaRejeitaTest(unittest.TestCase):
                      documento={"protocolo": "X"})
         self.assertRejeita(saida)  # versao continua obrigatória
 
+    def test_tipo_segmento_e_opcional_e_so_aceita_sentenca_ou_tabela(self):
+        saida = copy.deepcopy(self.base)
+        self.assertNotIn("tipo_segmento", saida["evidencias"][0])  # ausente = sentenca
+        for tipo in ("sentenca", "tabela"):
+            saida["evidencias"][0]["tipo_segmento"] = tipo
+            self.assertEqual(erros_schema(saida), [])
+        saida["evidencias"][0]["tipo_segmento"] = "grafico"
+        self.assertRejeita(saida)
+
     def test_nome_da_companhia_e_opcional(self):
         saida = copy.deepcopy(self.base)
         del saida["documento"]["companhia"]["nome"]

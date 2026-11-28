@@ -216,22 +216,92 @@ class SegmentTest(unittest.TestCase):
     def test_pagina_sem_corpo(self):
         self.assertEqual(segment.segmentar([[], ["FATO RELEVANTE"]]), [])
 
-    # --- Limites conhecidos (A6): marcados como falha esperada; passam a "unexpected success" quando
-    # --- alguém resolver (aí remover o decorador). Não gastar tempo aqui sem pedido explícito.
-    @unittest.expectedFailure
-    def test_tenda_cabecalho_nao_deveria_vazar_para_s1(self):
+    # --- A6 etapa 1: cabeçalho (Tenda e Azul usam "Fato Relevante" em caixa mista) ---
+    def test_tenda_cabecalho_nao_vaza_para_s1(self):
         segs = segment.segmentar(paginas_fixture("tenda"))
         self.assertNotIn("CNPJ", segs[0].trecho)
+        self.assertNotIn("NIRE", segs[0].trecho)
+        self.assertNotIn("Fato Relevante Atualização", segs[0].trecho)
+        self.assertTrue(segs[0].trecho.startswith("CONSTRUTORA TENDA S.A. (B3: TEND3)"))
 
-    @unittest.expectedFailure
-    def test_tenda_tabela_nao_deveria_virar_sentenca(self):
-        segs = segment.segmentar(paginas_fixture("tenda"))
-        self.assertFalse(any("Anterior Atual Inferior Superior" in s.trecho for s in segs))
-
-    @unittest.expectedFailure
-    def test_azul_titulo_nao_deveria_vazar_para_s1(self):
+    def test_azul_titulo_nao_vaza_para_s1(self):
         segs = segment.segmentar(paginas_fixture("azul"))
         self.assertNotIn("Março | 2025", segs[0].trecho)
+        self.assertNotIn("Potencial Oferta Pública", segs[0].trecho[:20])
+        self.assertTrue(segs[0].trecho.startswith("São Paulo, 24 de março de 2025"))
+
+    def test_titulo_sem_distinguir_maiusculas_e_com_simbolo_solto(self):
+        for linha in ("Fato Relevante", "FATO RELEVANTE", "‘Fato Relevante", "Fato Relevante Março | 2025",
+                      "Comunicado ao Mercado", "Fato Relevante - Tenda"):
+            with self.subTest(linha=linha):
+                self.assertTrue(segment.eh_titulo(linha))
+
+    def test_texto_que_comeca_com_o_titulo_nao_e_titulo(self):
+        for linha in ("Fato Relevante divulgado em 16 de", "fato relevante de que trata", "Fato Relevantes anteriores",
+                      "A Companhia comunica Fato Relevante"):
+            with self.subTest(linha=linha):
+                self.assertFalse(segment.eh_titulo(linha))
+
+    def test_titulo_no_texto_nao_corta_o_corpo(self):
+        pag = [["A Companhia informa o seguinte de que trata o assunto em questão, conforme o", 
+                "Fato Relevante divulgado em 16 de dezembro de 2024. Segunda frase de que fala o texto."]]
+        self.assertEqual(len(segment.segmentar(pag)), 2)
+
+    def test_subtitulos_curtos_so_apos_o_titulo_e_ate_tres(self):
+        longa = "Esta é a primeira linha do corpo e ela é bem comprida para ser considerada texto corrido normal do documento."
+        pag = [["Fato Relevante", "Março | 2025", "Assunto curto em caixa mista", longa, "Segunda frase de que trata o corpo."]]
+        self.assertTrue(segment.segmentar(pag)[0].trecho.startswith("Esta é a primeira linha"))
+        sem_titulo = [["Linha curta de cabeçalho", longa]]
+        self.assertTrue(segment.segmentar(sem_titulo)[0].trecho.startswith("Linha curta"))  # sem título: nada é pulado
+
+    def test_primeira_linha_curta_com_pontuacao_e_corpo_nao_subtitulo(self):
+        longa = "Esta é uma linha longa do corpo do documento que dá a largura de referência da página inteira aqui."
+        pag = [["Fato Relevante", "Prezados acionistas,", longa]]
+        self.assertTrue(segment.segmentar(pag)[0].trecho.startswith("Prezados acionistas,"))
+
+    # --- A6 etapa 2: tabelas viram segmento próprio ---
+    def test_tenda_tabela_nao_deveria_virar_sentenca(self):
+        segs = segment.segmentar(paginas_fixture("tenda"))
+        tabelas = [s for s in segs if "Anterior Atual Inferior Superior" in s.trecho]
+        self.assertEqual(len(tabelas), 2)
+        for s in tabelas:
+            self.assertEqual(s.tipo, "tabela")
+            self.assertTrue(s.conferido())
+            self.assertNotIn("No que tange", s.trecho)      # não cola a prosa vizinha
+            self.assertNotIn("máximo de 10,0%", s.trecho)
+        self.assertTrue(tabelas[0].trecho.startswith("Limites de Margem Bruta Ajustada (%)"))
+        self.assertTrue(tabelas[0].trecho.endswith("20,0 24,0 6,0 10,0 5,5"))
+        self.assertEqual([s.tipo for s in segs].count("tabela"), 2)
+
+    def test_prosa_e_tabela_dividem_a_numeracao_da_pagina(self):
+        ids = [s.segmento_id for s in segment.segmentar(paginas_fixture("tenda"))]
+        self.assertEqual(ids, [f"p1.s{n}" for n in range(1, len(ids) + 1)])
+
+    def test_numeros_nus_de_tabela_nao_viram_valores(self):
+        """Limite conhecido: sem moeda/unidade junto ao número não há `valores`, mesmo com '(R$ Milhões)' no título."""
+        for s in segment.segmentar(paginas_fixture("tenda")):
+            if s.tipo == "tabela":
+                self.assertEqual(rules.extrair_valores(s.trecho), [], s.trecho)
+
+    def test_ultima_linha_curta_de_paragrafo_nao_entra_na_tabela(self):
+        celulas = ["Anterior", "Atual", "Tenda", "34,0", "36,0", "ALEA", "20,0", "24,0"]
+        pag = [["Texto do parágrafo que termina com uma linha curta de que trata o exemplo", "máximo de 10,0%."]
+               + ["Limites de Margem (%)"] + celulas + ["Texto seguinte comprido o bastante para ser prosa normal de que fala o corpo."]]
+        segs = segment.segmentar(pag)
+        tabela = [s for s in segs if s.tipo == "tabela"]
+        self.assertEqual(len(tabela), 1)
+        self.assertTrue(tabela[0].trecho.startswith("Limites de Margem (%) Anterior"))
+        self.assertTrue(any("máximo de 10,0%." in s.trecho and s.tipo == "sentenca" for s in segs))
+
+    def test_linhas_curtas_sem_numeros_nao_sao_tabela(self):
+        contatos = ["Contatos", "RI", "Diretoria", "Financeiro", "Jurídico", "Relações", "Mercado", "Imprensa"]
+        pag = [["Texto comprido o bastante para ser prosa normal de que fala o corpo do documento."] + contatos]
+        self.assertTrue(all(s.tipo == "sentenca" for s in segment.segmentar(pag)))
+
+    def test_prosa_normal_nao_vira_tabela(self):
+        for nome in ("cosan", "mrv", "azul"):
+            with self.subTest(caso=nome):
+                self.assertTrue(all(s.tipo == "sentenca" for s in segment.segmentar(paginas_fixture(nome))))
 
 
 class RulesTest(unittest.TestCase):
@@ -444,6 +514,20 @@ class PipelineTest(TmpDirMixin, unittest.TestCase):
         for corte in ("", "10/02/2025", None):
             with self.subTest(corte=corte), self.assertRaises(ValueError):
                 pipeline.gerar_baseline("P1", 1, corte, extrator=lambda _p: [])
+
+    def test_tipo_segmento_so_aparece_para_tabela(self):
+        cosan = self.rodar("cosan")
+        self.assertTrue(all("tipo_segmento" not in e for e in cosan["evidencias"]))  # exemplos Cosan/MRV intactos
+        tenda = pipeline.gerar_baseline("TENDA-P1", 1, "2025-08-07", arquivo_local=self.pdf,
+                                        metadados={"categoria": "Fato Relevante", "assunto": "Guidance", "codigo_cvm": "21148",
+                                                   "data_entrega": "2025-08-07"},
+                                        manifesto=self.tmp / "nao_existe.sqlite",
+                                        extrator=lambda _p: paginas_fixture("tenda"))
+        self.assertEqual(contrato.erros_schema(tenda), [])
+        self.assertEqual(contrato.erros_semanticos(tenda, usar_papeis=False), [])
+        tipos = {e["segmento_id"]: e.get("tipo_segmento") for e in tenda["evidencias"]}
+        self.assertEqual([i for i, t in tipos.items() if t == "tabela"], ["p1.s4", "p1.s7"])
+        self.assertTrue(all(t in (None, "tabela") for t in tipos.values()))
 
     def test_sem_campos_cortados_e_duracao_preenchida(self):
         saida = self.rodar("cosan")

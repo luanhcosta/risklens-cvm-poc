@@ -1,11 +1,23 @@
-"""Segmentação por sentença do corpo de cada página em português.
+"""Segmentação do corpo de cada página em português: sentenças e tabelas.
 
 Opera sobre as linhas normalizadas (ver extract.py); não depende de PDF.
-Ids estáveis: `p{pagina}.s{n}`. Offsets são no texto normalizado da página (code points, base 0,
-`char_fim` exclusivo) e sempre conferidos: texto_pagina[char_inicio:char_fim] == trecho.
+Ids estáveis: `p{pagina}.s{n}` (n conta sentenças e tabelas na ordem em que aparecem na página).
+Offsets são no texto normalizado da página (code points, base 0, `char_fim` exclusivo) e sempre
+conferidos: texto_pagina[char_inicio:char_fim] == trecho.
 
-Limites conhecidos (A6): tabelas viram uma "sentença" achatada; título em caixa mista
-("Fato Relevante") não é reconhecido, então o cabeçalho pode vazar para a s1.
+Cabeçalho: a linha-título ("Fato Relevante", "Comunicado ao Mercado"...) é detectada sem distinguir
+maiúsculas, nas primeiras linhas da página, ignorando símbolos soltos no início; tudo até ela, mais os
+subtítulos que a seguem (caixa alta ou linhas curtas sem pontuação final, como "Março | 2025"), fica de fora.
+
+Tabelas (ex.: guidance): um bloco de linhas curtas com muitos números vira UM segmento (`tipo = "tabela"`),
+em vez de ser colado à sentença vizinha.
+
+Limites conhecidos:
+- números de tabela SEM moeda/unidade junto ao número ("34,0", "4.100,0") não viram `valores`, mesmo quando
+  o título da tabela traz a unidade ("(R$ Milhões)"): inferir unidade pelo título arrisca errar a escala;
+- a detecção de tabela é heurística (linhas curtas e numéricas) e não reconstrói linhas/colunas: o `trecho`
+  da tabela é o texto das células em ordem de leitura do `pdftotext`;
+- sem linha-título reconhecida, o corpo é a página inteira (pode incluir cabeçalho).
 """
 
 from __future__ import annotations
@@ -13,7 +25,16 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-TITULO = re.compile(r"^(FATO RELEVANTE|COMUNICADO AO MERCADO|MATERIAL FACT|MARKET ANNOUNCEMENT)\b")
+TITULOS = ("fato relevante", "comunicado ao mercado", "material fact", "market announcement")
+JANELA_TITULO = 15          # o título fica no topo da página: só olhar as primeiras linhas
+MAX_SUBTITULOS_CURTOS = 3   # linhas curtas após o título tratadas como subtítulo/data
+FRACAO_SUBTITULO = 0.6      # "curta" = menor que esta fração da linha mais longa da página
+# --- tabelas ---
+MAX_CARACTERES_CELULA = 25  # linha de tabela é curta
+MIN_LINHAS_TABELA = 6
+MIN_FRACAO_NUMERICA = 0.3
+MAX_CARACTERES_TITULO_TABELA = 70
+_CELULA_NUMERICA = re.compile(r"^[(\-+–—]?\s*(R\$|US\$)?\s?[\d.]*\d(,\d+)?\s?(%|p\.p\.|milhões|bilhões|mil)?\)?$|^[-–—]$")
 RODAPE = re.compile(r"^[A-ZÀ-Ú][\wÀ-ú .'-]+,\s+\d{1,2}\s+de\s+[A-Za-zç]+\s+de\s+\d{4}\.?$")
 # abreviações que terminam em ponto sem encerrar a sentença (comparadas em minúsculas, sem o ponto final)
 ABREVIACOES = frozenset({"s.a", "s/a", "art", "arts", "nº", "cia", "ltda", "dr", "dra", "sr", "sra",
@@ -31,6 +52,7 @@ class Segmento:
     char_fim: int
     trecho: str
     texto_pagina: str  # texto normalizado da página (base dos offsets)
+    tipo: str = "sentenca"  # sentenca | tabela
 
     def conferido(self) -> bool:
         return self.texto_pagina[self.char_inicio:self.char_fim] == self.trecho
@@ -43,17 +65,73 @@ def idioma(linhas: list[str]) -> str:
     return "pt" if pt >= en else "en"
 
 
+def eh_titulo(linha: str) -> bool:
+    """Linha-título do documento, sem distinguir maiúsculas e ignorando símbolos soltos no início.
+    O que sobra na linha não pode começar em minúscula ("Fato Relevante divulgado em..." é texto, não título)."""
+    base = re.sub(r"^[^\w]+", "", linha)
+    baixa = base.casefold()
+    for titulo in TITULOS:
+        if baixa.startswith(titulo):
+            resto = base[len(titulo):].strip()
+            if not resto or not resto[0].islower():
+                return True
+    return False
+
+
 def limites_do_corpo(linhas: list[str]) -> tuple[int, int]:
-    """Índices [ini, fim) das linhas do corpo: tira cabeçalho (até o título + subtítulo em caixa alta)
-    e rodapé (a partir da linha 'Cidade, data'). Sem linha-título: corpo começa na primeira linha (A13)."""
-    i_titulo = next((i for i, linha in enumerate(linhas) if TITULO.match(linha)), -1)
+    """Índices [ini, fim) das linhas do corpo: tira cabeçalho (até o título + subtítulos) e rodapé
+    (a partir da linha 'Cidade, data'). Sem linha-título: corpo começa na primeira linha (A13)."""
+    i_titulo = next((i for i, linha in enumerate(linhas[:JANELA_TITULO]) if eh_titulo(linha)), -1)
     ini = 0
     if i_titulo >= 0:
         ini = i_titulo + 1
-        while ini < len(linhas) and linhas[ini].isupper():
-            ini += 1
+        largura = max(len(linha) for linha in linhas)
+        curtas = 0
+        while ini < len(linhas):
+            linha = linhas[ini]
+            if linha.isupper():
+                ini += 1
+            elif (curtas < MAX_SUBTITULOS_CURTOS and len(linha) < FRACAO_SUBTITULO * largura
+                  and linha[-1] not in ".!?;:,"):
+                ini += 1
+                curtas += 1
+            else:
+                break
     fim = next((i for i in range(ini, len(linhas)) if RODAPE.match(linhas[i])), len(linhas))
     return ini, fim
+
+
+def _celula_numerica(linha: str) -> bool:
+    return bool(_CELULA_NUMERICA.match(linha))
+
+
+def blocos_tabulares(linhas: list[str], ini: int, fim: int) -> list[tuple[int, int]]:
+    """Blocos [a, b) de tabela dentro do corpo: sequência de linhas curtas (células) com muitos números,
+    mais a linha de título da tabela logo acima ("Limites de ... (%)"), se houver."""
+    blocos: list[tuple[int, int]] = []
+    i = ini
+    while i < fim:
+        if len(linhas[i]) > MAX_CARACTERES_CELULA:
+            i += 1
+            continue
+        j = i
+        while j < fim and len(linhas[j]) <= MAX_CARACTERES_CELULA:
+            j += 1
+        a = i
+        # a última linha curta de um parágrafo ("máximo de 10,0%.") não é célula
+        while a < j and not _celula_numerica(linhas[a]) and linhas[a][-1] in ".!?;":
+            a += 1
+        n = j - a
+        numericas = sum(_celula_numerica(linhas[k]) for k in range(a, j))
+        if n >= MIN_LINHAS_TABELA and numericas >= max(3, MIN_FRACAO_NUMERICA * n):
+            if (a > ini and (not blocos or blocos[-1][1] <= a - 1)
+                    and len(linhas[a - 1]) <= MAX_CARACTERES_TITULO_TABELA
+                    and linhas[a - 1][-1] not in ".!?;,:"
+                    and not _celula_numerica(linhas[a - 1])):
+                a -= 1  # título da tabela
+            blocos.append((a, j))
+        i = j
+    return blocos
 
 
 def cortes_de_sentenca(corpo: str) -> list[tuple[int, int]]:
@@ -69,19 +147,38 @@ def cortes_de_sentenca(corpo: str) -> list[tuple[int, int]]:
     return cortes
 
 
+def _trechos_da_pagina(linhas: list[str], ini: int, fim: int) -> list[tuple[int, int, str]]:
+    """Divide o corpo em trechos consecutivos [a, b) de prosa ('sentenca') e tabelas ('tabela')."""
+    trechos, atual = [], ini
+    for a, b in blocos_tabulares(linhas, ini, fim):
+        if a > atual:
+            trechos.append((atual, a, "sentenca"))
+        trechos.append((a, b, "tabela"))
+        atual = b
+    if atual < fim:
+        trechos.append((atual, fim, "sentenca"))
+    return trechos
+
+
 def segmentar(paginas: list[list[str]], idioma_alvo: str = "pt") -> list[Segmento]:
     segmentos: list[Segmento] = []
     for numero, linhas in enumerate(paginas, 1):
         if not linhas or idioma(linhas) != idioma_alvo:
             continue
         texto = " ".join(linhas)
+        inicios, pos = [], 0  # posição de cada linha no texto normalizado da página
+        for linha in linhas:
+            inicios.append(pos)
+            pos += len(linha) + 1
         ini, fim = limites_do_corpo(linhas)
-        if ini >= fim:
-            continue
-        corpo = " ".join(linhas[ini:fim])
-        base = len(" ".join(linhas[:ini])) + (1 if ini > 0 else 0)
-        for n, (a, b) in enumerate(cortes_de_sentenca(corpo), 1):
-            seg = Segmento(f"p{numero}.s{n}", numero, base + a, base + b, corpo[a:b], texto)
-            assert seg.conferido(), f"offset inconsistente em {seg.segmento_id}"
-            segmentos.append(seg)
+        n = 0
+        for a, b, tipo in _trechos_da_pagina(linhas, ini, fim):
+            corpo = " ".join(linhas[a:b])
+            base = inicios[a]
+            cortes = [(0, len(corpo))] if tipo == "tabela" else cortes_de_sentenca(corpo)
+            for ca, cb in cortes:
+                n += 1
+                seg = Segmento(f"p{numero}.s{n}", numero, base + ca, base + cb, corpo[ca:cb], texto, tipo)
+                assert seg.conferido(), f"offset inconsistente em {seg.segmento_id}"
+                segmentos.append(seg)
     return segmentos

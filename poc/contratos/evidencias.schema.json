@@ -108,10 +108,25 @@
     "evento_classe": {
       "description": "OPCIONAL. Tipo do evento (nivel do documento), da taxonomia poc/contratos/taxonomia_evento.json (base: Res. CVM 44/2021, art. 2o, paragrafo unico). 1 a 3 codigos; o primeiro e o principal. Ausente quando status != ok ou sem LLM. Os codigos validos ficam no arquivo da taxonomia (conferidos por teste), nao neste schema.",
       "type": "object",
-      "required": ["taxonomia", "codigos"],
+      "required": [
+        "taxonomia",
+        "codigos"
+      ],
       "properties": {
-        "taxonomia": {"type": "string", "pattern": "^[a-z0-9_]+/[0-9]+\\.[0-9]+$"},
-        "codigos": {"type": "array", "minItems": 1, "maxItems": 3, "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z_]+$"}}
+        "taxonomia": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+/[0-9]+\\.[0-9]+$"
+        },
+        "codigos": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z_]+$"
+          }
+        }
       }
     },
     "evidencias": {
@@ -266,6 +281,13 @@
         },
         "verificada_no_original": {
           "type": "boolean"
+        },
+        "tipo_segmento": {
+          "description": "Opcional; ausente = sentenca. 'tabela' = bloco tabular de células curtas (ex.: guidance), um segmento só.",
+          "enum": [
+            "sentenca",
+            "tabela"
+          ]
         }
       }
     },

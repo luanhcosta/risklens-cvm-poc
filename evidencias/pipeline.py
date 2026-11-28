@@ -113,13 +113,16 @@ def gerar_evidencias(
         papeis = papeis_por_id.get(seg.segmento_id) or []
         if not papeis:
             continue  # sem papel = descartada
-        evidencias.append({
+        evidencia = {
             "segmento_id": seg.segmento_id, "trecho": seg.trecho, "pagina": seg.pagina,
             "char_inicio": seg.char_inicio, "char_fim": seg.char_fim, "papeis": list(papeis),
             "valores": rules.extrair_valores(seg.trecho),
             "datas": rules.extrair_datas(seg.trecho, data_corte),
             "verificada_no_original": seg.conferido(),
-        })
+        }
+        if seg.tipo != "sentenca":
+            evidencia["tipo_segmento"] = seg.tipo  # campo opcional do contrato: ausente = sentenca
+        evidencias.append(evidencia)
     avisos += rules.derivar_avisos(evidencias, data_corte)
     lacunas = rules.derivar_lacunas(evidencias, usar_papeis=usar_papeis)
     duracao["verificacao"] = ms(inicio)
