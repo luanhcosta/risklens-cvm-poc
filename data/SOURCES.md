@@ -68,12 +68,38 @@ Para atualizar:
 - CVM cadastro de companhias: <https://dados.cvm.gov.br/dataset/cia_aberta-cad>
 - Banco Central SGS: <https://www3.bcb.gov.br/sgspub/>
 
-## Atualização
-
-Execute:
+## Atualização (comando `ingest`)
 
 ```bash
-./scripts/download_data.sh
+python3 -m ingest plan                      # mostra o que seria baixado, sem baixar dados
+python3 -m ingest sync                      # carga inicial e atualizações (mesmo comando)
+python3 -m ingest sync --start 2000         # backfill; cada fonte é ajustada ao seu primeiro dado
+python3 -m ingest sync --source bcb_sgs --start 2015-01 --end 2024-12
+python3 -m ingest sync --since-last         # parte da última cobertura registrada
+python3 -m ingest status
 ```
 
-O script pula arquivos já existentes, retoma downloads interrompidos, testa todos os ZIPs e recria os checksums. Como arquivos recentes da CVM podem ser reapresentados, remova apenas o arquivo específico que deseja atualizar e execute o script novamente.
+Períodos ficam em `config/sources.yml` (padrão `2021-01` até `today`) e a linha de comando os sobrescreve. Aceita `AAAA`, `AAAA-MM`, `AAAA-MM-DD` e `today`.
+
+**Pedir um início anterior ao dado da fonte não gera erro**: o início é ajustado ao primeiro dado e o plano mostra um aviso. O piso é descoberto na origem (índice da CVM, sondagem do BCB), não escrito no código. Referência verificada em 28/11/2026:
+
+| Fonte | Primeiro dado |
+|---|---|
+| CVM IPE | 2003 |
+| CVM DFP / FCA | 2010 |
+| CVM ITR | 2011 |
+| CVM CDA | 2005 (`HIST/` anual até 2022; mensal depois) |
+| CVM informe diário | 2000 (`HIST/` anual até 2020; mensal depois) |
+| BCB SGS 433 / 1 / 12 / 1178 / 432 | 1980 / 1984-11 / 1986-03 / 1986-06 / 1999-03 |
+
+Comportamento:
+
+- Arquivos da CVM são comparados com o índice da origem (data e tamanho): só o que é novo ou foi reapresentado é baixado. Uma segunda execução sem mudanças na origem não baixa nada.
+- Os ZIPs `HIST/` do CDA ficam em `data/raw/cvm/cda/hist/`, para não colidir com `cda_fi_AAAAMM.zip`.
+- Cadastros (snapshots) ignoram o período; a versão anterior é preservada em `data/raw/_versions/`.
+- BCB: consultas em janelas de até 9 anos (a API recusa mais de 10 em séries diárias); janela sem dados (HTTP 404 "Value(s) not found") é tratada como vazia; a data final é `today`. Execuções seguintes buscam só o trecho ainda não coberto.
+- Preços (`market_prices`): universo = união dos emissores de todos os CDAs locais; recoleta a cauda (`overlap_days`) e faz upsert por data. Falha se a cobertura ficar abaixo de `min_coverage`. Depende do CDA já baixado.
+- Planos acima de `confirm_over_gb` pedem `--yes`. `--start 2000` completo estima ~4,3 GB.
+- O manifest (`data/manifest.db`, não versionado) registra origem, assinatura, SHA-256 e data de cada arquivo; `data/SHA256SUMS` é regenerado ao final.
+
+O `scripts/download_data.sh` e o `scripts/download_yahoo_market_data.py` continuam no repositório como referência da POC, mas não atualizam arquivos existentes nem aceitam período.
