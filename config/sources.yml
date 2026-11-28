@@ -27,7 +27,7 @@ sources:
       - {id: 432,  name: selic_meta,           periodicity: daily, layout: yearly}
       - {id: 433,  name: ipca_mensal,          periodicity: monthly}
       - {id: 1178, name: selic_anualizada_252, periodicity: daily}
-  market_prices:       # depende do CDA já baixado (o universo vem dele)
+  market_prices:       # depende de CDA/FCA já baixados (universo = união dos dois)
     provider: yahoo    # não é a B3; trocar por feed licenciado = outro PriceSource
     top_n: null        # null = todos os emissores de todos os CDAs locais
     benchmarks: ["^BVSP"]

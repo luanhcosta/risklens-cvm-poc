@@ -141,16 +141,41 @@ def cda_issuers(ctx: Context, zip_path: Path) -> dict[str, float]:
     return totals
 
 
+def fca_tickers(zip_path: Path) -> set[str]:
+    """Códigos de negociação publicados no FCA, inclusive históricos."""
+    tickers: set[str] = set()
+    with zipfile.ZipFile(zip_path) as archive:
+        members = [
+            name for name in archive.namelist()
+            if "valor_mobiliario" in name.lower() and name.lower().endswith(".csv")
+        ]
+        for member in members:
+            with archive.open(member) as raw:
+                text = io.TextIOWrapper(raw, encoding="cp1252", errors="replace", newline="")
+                for record in csv.DictReader(text, delimiter=";"):
+                    ticker = (record.get("Codigo_Negociacao") or "").strip().upper()
+                    if TICKER.fullmatch(ticker):
+                        tickers.add(ticker)
+    return tickers
+
+
 def build_universe(ctx: Context, top_n: int | None) -> tuple[list[str], int]:
-    """União dos emissores de todos os CDAs locais. Devolve (tickers, nº de arquivos lidos)."""
+    """União dos tickers de CDAs e FCAs locais. Devolve (tickers, nº de arquivos lidos)."""
     folder = ctx.raw_dir / "cvm" / "cda"
-    files = sorted(folder.glob("cda_fi_*.zip")) + sorted((folder / "hist").glob("cda_fi_*.zip"))
+    cda_files = sorted(folder.glob("cda_fi_*.zip")) + sorted((folder / "hist").glob("cda_fi_*.zip"))
     best: dict[str, float] = {}
-    for path in files:
+    for path in cda_files:
         for ticker, value in cda_issuers(ctx, path).items():
             best[ticker] = max(best.get(ticker, 0.0), value)
     ranked = sorted(best, key=best.get, reverse=True)
-    return (ranked[:top_n] if top_n else ranked), len(files)
+
+    fca_files = sorted((ctx.raw_dir / "cvm" / "fca").glob("fca_cia_aberta_*.zip"))
+    from_fca: set[str] = set()
+    for path in fca_files:
+        from_fca.update(fca_tickers(path))
+    # Preserva o ranking econômico do CDA e acrescenta os papéis que só aparecem no FCA.
+    universe = ranked + sorted(from_fca - set(ranked))
+    return (universe[:top_n] if top_n else universe), len(cda_files) + len(fca_files)
 
 
 class MarketPrices:
@@ -173,7 +198,7 @@ class MarketPrices:
         benchmarks = list(cfg.get("benchmarks", ["^BVSP"]))
         symbols = [f"{t}.SA" for t in tickers] + benchmarks
         if not tickers:
-            plan.note = f"universo vazio ({n_files} CDAs locais): rode o sync de cvm_cda antes"
+            plan.note = f"universo vazio ({n_files} arquivos CDA/FCA locais): rode cvm_cda e cvm_fca antes"
             return plan
 
         overlap = int(cfg.get("overlap_days", 5))
