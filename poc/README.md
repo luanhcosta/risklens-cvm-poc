@@ -1,6 +1,6 @@
-# POC RiskLens CVM — plano central
+# RiskLens CVM — plano central
 
-Este é o arquivo centralizador da prova de conceito. Ele resume o recorte, o estado atual, o que falta e a ordem recomendada de execução. Os detalhes e critérios de aceite ficam em [`tarefas/`](tarefas/).
+Este é o arquivo centralizador do projeto, preservando o backlog que nasceu na prova de conceito. Ele resume o estado atual, o que falta e a ordem recomendada de execução. Os detalhes e critérios de aceite ficam em [`tarefas/`](tarefas/).
 
 ## Objetivo da POC
 
@@ -22,22 +22,22 @@ A POC estará demonstrável quando executar, para um caso real e congelado:
 
 ## Estado atual
 
-**Concluído:** fundação de dados. Estão disponíveis os conjuntos CVM, BCB e Yahoo Finance, scripts reproduzíveis, hashes SHA-256 e um catálogo do universo de mercado.
+**Em andamento:** expansão da fundação de dados da POC para a base histórica completa do projeto real. O coletor agora descobre automaticamente todos os anos e competências publicados, e há rotinas próprias para o conteúdo integral do IPE e o universo histórico de tickers.
 
 **Análise exploratória:** a estrutura, o conteúdo, a cobertura e as limitações de cada fonte estão documentados em [`../analises/analise_inicial_dados.md`](../analises/analise_inicial_dados.md).
 
 **Ainda não existe:** camada normalizada, resolução temporal de entidades, corpus documental, motores de exposição e impacto, agentes, API, interface e avaliação de ponta a ponta.
 
-**Decisão temporária:** o histórico do Yahoo Finance atende à POC. A série oficial da B3 permanece como validação manual desejável e não bloqueia o primeiro fluxo demonstrável.
+**Decisão de transição:** Yahoo Finance continua como complemento operacional. Para o projeto real, a série oficial da B3 permanece pendente e deve ser obtida pelos canais e condições permitidos pela B3.
 
 ## Backlog
 
-Legenda: `CONCLUÍDA`, `PRÓXIMA`, `A FAZER` e `OPCIONAL`.
+Legenda: `CONCLUÍDA`, `EM ANDAMENTO`, `PRÓXIMA`, `A FAZER` e `OPCIONAL`.
 
 | ID | Tarefa | Prioridade | Status | Dependências | Responsável sugerido |
 |---|---|---:|---|---|---|
 | [T00](tarefas/T00-recorte-caso-demo.md) | Congelar recorte e caso da demonstração | P0 | PRÓXIMA | — | Equipe |
-| [T01](tarefas/T01-fundacao-dados.md) | Consolidar a fundação de dados | P0 | CONCLUÍDA | — | Luan |
+| [T01](tarefas/T01-fundacao-dados.md) | Consolidar a fundação completa de dados | P0 | EM ANDAMENTO | — | Luan |
 | [T02](tarefas/T02-modelo-dados-entidades.md) | Normalizar dados e resolver entidades no tempo | P0 | PRÓXIMA | T00, T01 | Luan |
 | [T03](tarefas/T03-ingestao-documental.md) | Ingerir documentos e criar corpus rastreável | P0 | A FAZER | T00, T01, T02 | Helena + Luan |
 | [T04](tarefas/T04-indicadores-financeiros.md) | Derivar indicadores de DFP e ITR | P1 | A FAZER | T02 | Luan |

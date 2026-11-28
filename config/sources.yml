@@ -1,0 +1,36 @@
+# Único lugar com períodos e escolhas de fontes. A linha de comando sobrescreve.
+#
+# Períodos: AAAA, AAAA-MM ou "today" (fuso America/Sao_Paulo).
+# Pedir um início anterior ao primeiro dado de uma fonte NÃO é erro: o sync ajusta
+# para o primeiro dado disponível e avisa (ex.: --start 2000 com DFP, que começa em 2010).
+# O piso de cada fonte é descoberto na origem (índice da CVM / sondagem do BCB).
+
+defaults:
+  start: 2021-01
+  end: today
+  confirm_over_gb: 5   # pede --yes se o plano baixar mais que isso
+
+sources:
+  cvm_ipe: {}          # piso real: 2003
+  cvm_dfp: {}          # piso real: 2010
+  cvm_itr: {}          # piso real: 2011
+  cvm_fca: {}          # piso real: 2010
+  cvm_cadastros: {}    # snapshot atual; ignora o período
+  cvm_cda:             # piso real: 2005 (HIST/ até 2022, mensal depois)
+    start: 2025-11
+  cvm_inf_diario:      # piso real: 2000 (HIST/ até 2020, mensal depois)
+    start: 2021-01
+  bcb_sgs:
+    series:
+      - {id: 1,    name: usd_brl_venda,        periodicity: daily}
+      - {id: 12,   name: cdi_diario,           periodicity: daily}
+      - {id: 432,  name: selic_meta,           periodicity: daily, layout: yearly}
+      - {id: 433,  name: ipca_mensal,          periodicity: monthly}
+      - {id: 1178, name: selic_anualizada_252, periodicity: daily}
+  market_prices:       # depende de CDA/FCA já baixados (universo = união dos dois)
+    provider: yahoo    # não é a B3; trocar por feed licenciado = outro PriceSource
+    top_n: null        # null = todos os emissores de todos os CDAs locais
+    benchmarks: ["^BVSP"]
+    overlap_days: 5    # recoleta a cauda: proventos/desdobramentos reescrevem o histórico
+    batch_size: 10
+    min_coverage: 0.95 # abaixo disso o sync falha
