@@ -4,7 +4,7 @@ Fundação atualizada para a carga histórica completa do projeto real. Os arqui
 
 ## Cobertura-alvo completa
 
-| Fonte | Conjunto | Cobertura local | Uso na POC |
+| Fonte | Conjunto | Cobertura local | Uso no projeto |
 |---|---|---:|---|
 | CVM | IPE - documentos periódicos e eventuais | todos os ZIPs desde 2003 + conteúdo dos links | Detectar fatos relevantes, comunicados e recuperar evidências |
 | CVM | DFP - demonstrações financeiras padronizadas | todos os ZIPs desde 2010 | Receita, lucro, caixa, dívida e demais contas anuais |
@@ -19,9 +19,9 @@ Fundação atualizada para a carga histórica completa do projeto real. Os arqui
 
 Os dicionários de dados oficiais acompanham os conjuntos sempre que publicados no catálogo.
 
-## Premissa de escopo: somente papéis ativos
+## Universo operacional: somente papéis ativos
 
-A POC considera apenas papéis **ativos**: com último pregão no Yahoo em até `active_max_staleness_days` (padrão 15) dias corridos da data final do sync. A decisão vem da cobertura medida em 28/11/2026:
+O universo operacional considera apenas papéis **ativos**: com último pregão no Yahoo em até `active_max_staleness_days` (padrão 15) dias corridos da data final do sync. A decisão vem da cobertura medida em 28/11/2026:
 
 - O universo bruto (todos os códigos do CDA desde 2005 + FCA) tem 1.168 tickers; o Yahoo só tem histórico de 416, todos ainda negociados. Deslistados, incorporados e códigos trocados (ex.: `ELET3`, `BRFS3`, `NTCO3`, `JBSS3`) não existem lá.
 - Na carteira CDA mais recente (2026-10), os papéis ativos cobrem 99,8% do valor investido em ações pelos fundos.

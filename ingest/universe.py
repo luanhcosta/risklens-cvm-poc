@@ -1,9 +1,9 @@
 """Universo de ativos ATIVOS e a ligação ticker -> companhia (CNPJ).
 
-Premissa da POC: só entram papéis negociados recentemente. Empresas deslistadas,
-incorporadas ou com código trocado ficam fora (o Yahoo não guarda o histórico delas).
-Isso evita lacunas de preço, mas introduz viés de sobrevivência em estudos
-históricos; ver data/SOURCES.md.
+No universo operacional só entram papéis negociados recentemente. Empresas
+deslistadas, incorporadas ou com código trocado ficam fora (o Yahoo não guarda o
+histórico delas). Isso evita lacunas de preço, mas introduz viés de sobrevivência
+em estudos históricos; ver data/SOURCES.md.
 
 "Ativo" é evidência de mercado (último pregão recente), não o cadastro: o FCA e o
 cadastro da CVM mantêm códigos já extintos e omitem códigos vigentes.
