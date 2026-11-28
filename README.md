@@ -18,7 +18,10 @@ Os arquivos brutos são mantidos localmente em `data/raw/` e ignorados pelo Git 
 ./scripts/setup_data_env.sh
 ./scripts/download_data.sh --dry-run
 ./scripts/download_data.sh
-.venv/bin/python scripts/download_ipe_documents.py --workers 4
+.venv/bin/python -m ingest sync --source market_prices --start 2000   # gera a lista de papéis ativos
+.venv/bin/python scripts/download_ipe_documents.py --active-only --workers 4
 ```
+
+Escopo: a POC trabalha só com papéis **ativos** (negociados recentemente) e com os documentos IPE das companhias que os emitem. Deslistados e incorporados ficam fora; isso introduz viés de sobrevivência em análises históricas. Detalhes em [`data/SOURCES.md`](data/SOURCES.md#premissa-de-escopo-somente-papéis-ativos).
 
 O downloader documental usa quatro conexões por padrão. A infraestrutura local pode processar muito mais, mas os servidores públicos continuam sendo recursos compartilhados.
