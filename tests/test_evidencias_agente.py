@@ -1,0 +1,487 @@
+"""Testes offline do agente de evidências (B2): corpus, extração, segmentação, regras, baseline.
+
+Usam fixtures de TEXTO (tests/fixtures/evidencias/*.json, sem PDF), SQLite temporário e
+extrator falso. Só `RealPdfTest` toca PDFs reais, e apenas se existirem em tmp/ e o poppler
+estiver instalado (senão é pulado).
+"""
+
+import contextlib
+import csv
+import hashlib
+import io
+import json
+import shutil
+import sqlite3
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+from evidencias import baseline, contrato, corpus, extract, pipeline, rules, segment
+
+RAIZ = Path(__file__).resolve().parents[1]
+FIXTURES = RAIZ / "tests" / "fixtures" / "evidencias"
+EXEMPLOS = RAIZ / "poc" / "contratos" / "exemplos"
+PDF_FALSO = b"%PDF-1.4\n1 0 obj\n<< >>\nendobj\ntrailer\n<< >>\n%%EOF\n"
+
+CASOS = {
+    "cosan": {"protocolo": "019836IPE100220250104569805-67", "corte": "2025-02-10"},
+    "mrv": {"protocolo": "020915IPE110720250130256062-51", "corte": "2025-07-11"},
+}
+
+
+def paginas_fixture(nome: str) -> list[list[str]]:
+    return json.loads((FIXTURES / f"{nome}_paginas.json").read_text(encoding="utf-8"))["paginas"]
+
+
+def exemplo(nome: str) -> dict:
+    return json.loads((EXEMPLOS / f"evidencias_{nome}.json").read_text(encoding="utf-8"))
+
+
+def metadados_de(ref: dict) -> dict:
+    doc = ref["documento"]
+    return {"categoria": doc["categoria"], "assunto": doc["assunto_declarado"], "data_entrega": doc["data_entrega"],
+            "codigo_cvm": doc["companhia"]["codigo_cvm"], "nome": doc["companhia"]["nome"]}
+
+
+def criar_manifesto(caminho: Path, linhas: list[dict]) -> None:
+    """Manifesto com o mesmo esquema do scripts/download_ipe_documents.py."""
+    con = sqlite3.connect(caminho)
+    con.execute(
+        """CREATE TABLE documents (url TEXT PRIMARY KEY, protocol TEXT, version TEXT, delivery_date TEXT,
+        reference_date TEXT, cvm_code TEXT, company_cnpj TEXT, category TEXT, document_type TEXT, subject TEXT,
+        source_archive TEXT, status TEXT NOT NULL DEFAULT 'pending', local_path TEXT, content_type TEXT,
+        size_bytes INTEGER, sha256 TEXT, error TEXT, updated_at_utc TEXT)"""
+    )
+    for i, linha in enumerate(linhas):
+        padrao = {"url": f"https://exemplo/{i}", "protocol": "P1", "version": "1", "delivery_date": "2025-02-10",
+                  "cvm_code": "19836", "category": "Fato Relevante", "subject": "Assunto X", "status": "downloaded"}
+        padrao.update(linha)
+        colunas = ", ".join(padrao)
+        con.execute(f"INSERT INTO documents ({colunas}) VALUES ({', '.join('?' * len(padrao))})", list(padrao.values()))
+    con.commit()
+    con.close()
+
+
+class TmpDirMixin:
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+
+
+class CorpusTest(TmpDirMixin, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        self.manifesto = self.tmp / "manifest.sqlite"
+        self.pdf = self.tmp / "data" / "doc.pdf"
+        self.pdf.parent.mkdir()
+        self.pdf.write_bytes(PDF_FALSO)
+        self.sha = hashlib.sha256(PDF_FALSO).hexdigest()
+
+    def carregar(self, **kw):
+        return corpus.carregar("P1", 1, manifesto=self.manifesto, raiz=self.tmp, dir_ipe=self.tmp, **kw)
+
+    def manifesto_com(self, **linha):
+        base = {"local_path": "data/doc.pdf", "sha256": self.sha}
+        base.update(linha)
+        criar_manifesto(self.manifesto, [base])
+
+    def test_documento_valido(self):
+        self.manifesto_com()
+        doc = self.carregar()
+        self.assertEqual((doc.status, doc.motivo), ("ok", None))
+        self.assertEqual(doc.caminho, self.pdf)
+        self.assertEqual(doc.sha256, self.sha)
+        self.assertEqual((doc.categoria, doc.assunto, doc.data_entrega, doc.codigo_cvm),
+                         ("Fato Relevante", "Assunto X", "2025-02-10", "19836"))
+
+    def test_fora_do_manifesto(self):
+        criar_manifesto(self.manifesto, [])
+        doc = self.carregar()
+        self.assertEqual(doc.status, "falha")
+        self.assertIn("não está no manifesto", doc.motivo)
+
+    def test_manifesto_inexistente(self):
+        self.assertEqual(self.carregar().status, "falha")
+
+    def test_nao_baixado(self):
+        self.manifesto_com(status="pending", local_path=None, sha256=None)
+        doc = self.carregar()
+        self.assertEqual(doc.status, "falha")
+        self.assertIn("pending", doc.motivo)
+
+    def test_sha256_diferente_do_manifesto(self):
+        self.manifesto_com(sha256="0" * 64)
+        doc = self.carregar()
+        self.assertEqual(doc.status, "falha")
+        self.assertIn("sha256", doc.motivo)
+
+    def test_pdf_truncado(self):
+        self.pdf.write_bytes(PDF_FALSO[:-30])
+        self.manifesto_com(sha256=hashlib.sha256(self.pdf.read_bytes()).hexdigest())
+        doc = self.carregar()
+        self.assertEqual(doc.status, "falha")
+        self.assertIn("truncado", doc.motivo)
+
+    def test_nao_e_pdf(self):
+        self.pdf.write_bytes(b"<html>erro</html>" + b"%%EOF")
+        self.manifesto_com(sha256=hashlib.sha256(self.pdf.read_bytes()).hexdigest())
+        doc = self.carregar()
+        self.assertEqual(doc.status, "formato_nao_suportado")
+
+    def test_arquivo_ausente(self):
+        self.manifesto_com(local_path="data/some.pdf")
+        doc = self.carregar()
+        self.assertEqual(doc.status, "falha")
+        self.assertIn("não encontrado", doc.motivo)
+
+    def test_arquivo_local_sem_manifesto_usa_metadados(self):
+        doc = self.carregar(arquivo_local=self.pdf, metadados={"categoria": "Fato Relevante", "codigo_cvm": "1",
+                                                              "data_entrega": "2025-01-01", "assunto": "A", "nome": "ACME"})
+        self.assertEqual(doc.status, "ok")
+        self.assertEqual((doc.nome_companhia, doc.codigo_cvm), ("ACME", "1"))
+
+    def test_versao_nao_vigente_gera_aviso(self):
+        criar_manifesto(self.manifesto, [
+            {"version": "1", "local_path": "data/doc.pdf", "sha256": self.sha},
+            {"version": "2", "status": "pending"},
+        ])
+        doc = self.carregar()
+        self.assertEqual(doc.status, "ok")
+        self.assertEqual([a["codigo"] for a in doc.avisos], ["versao_nao_vigente"])
+        self.assertIsNone(doc.avisos[0]["evidencia"])
+
+    def test_nome_da_companhia_vem_do_zip_cp1252(self):
+        self.manifesto_com()
+        buf = io.StringIO()
+        w = csv.writer(buf, delimiter=";")
+        w.writerow(["Nome_Companhia", "Protocolo_Entrega", "Versao"])
+        w.writerow(["CIA AÇÃO S.A.", "P1", "1"])
+        with zipfile.ZipFile(self.tmp / "ipe_cia_aberta_2025.zip", "w") as z:
+            z.writestr("ipe_cia_aberta_2025.csv", buf.getvalue().encode("cp1252"))
+        self.assertEqual(self.carregar().nome_companhia, "CIA AÇÃO S.A.")
+
+    def test_sem_zip_nome_fica_vazio(self):
+        self.manifesto_com()
+        self.assertIsNone(self.carregar().nome_companhia)
+
+
+class ExtractTest(unittest.TestCase):
+    def test_normalizar_linhas(self):
+        self.assertEqual(extract.normalizar_linhas("  a  \r\n\n   \n b\n"), ["a", "b"])
+
+    def test_texto_insuficiente_pela_media_por_pagina(self):
+        self.assertTrue(extract.texto_insuficiente([]))
+        self.assertTrue(extract.texto_insuficiente([["x" * 100]] * 6))  # ~Localiza/IPI: 817 chars em 6 páginas
+        self.assertFalse(extract.texto_insuficiente([["x" * 300]]))
+
+    def test_paginas_vazias(self):
+        self.assertEqual(extract.paginas_vazias([["x" * 50], [], ["y" * 5]]), [2, 3])
+
+
+class SegmentTest(unittest.TestCase):
+    def test_cosan_bate_com_o_exemplo_do_contrato(self):
+        segs = segment.segmentar(paginas_fixture("cosan"))
+        ref = exemplo("cosan")["evidencias"]
+        self.assertEqual([(s.segmento_id, s.pagina, s.char_inicio, s.char_fim, s.trecho) for s in segs],
+                         [(e["segmento_id"], e["pagina"], e["char_inicio"], e["char_fim"], e["trecho"]) for e in ref])
+        self.assertTrue(all(s.conferido() for s in segs))
+
+    def test_pagina_em_ingles_fica_de_fora(self):
+        self.assertEqual({s.pagina for s in segment.segmentar(paginas_fixture("mrv"))}, {1})
+
+    def test_abreviacao_nao_corta_sentenca(self):
+        pag = [["A Petro S.A. Brasil informa o mercado de que houve uma mudança.", "Outra frase de que sim."]]
+        cortes = [s.trecho for s in segment.segmentar(pag)]
+        self.assertEqual(cortes, ["A Petro S.A. Brasil informa o mercado de que houve uma mudança.", "Outra frase de que sim."])
+
+    def test_sem_linha_titulo_corpo_e_a_pagina_inteira(self):
+        pag = [["AVISO IMPORTANTE", "Texto de que trata o assunto em questão. Segunda frase de que fala."]]
+        segs = segment.segmentar(pag)
+        self.assertEqual(len(segs), 2)
+        self.assertTrue(segs[0].trecho.startswith("AVISO IMPORTANTE"))  # caixa alta só é pulada após um título
+
+    def test_cabecalho_e_rodape_ficam_de_fora(self):
+        pag = [["FATO RELEVANTE", "ASSUNTO EM CAIXA ALTA", "A companhia informa que o fato de que trata ocorreu.",
+                "São Paulo, 10 de fevereiro de 2025.", "Diretor de Relações com Investidores"]]
+        segs = segment.segmentar(pag)
+        self.assertEqual([s.trecho for s in segs], ["A companhia informa que o fato de que trata ocorreu."])
+
+    def test_ids_por_pagina_e_deteccao_de_idioma(self):
+        pt = ["A companhia informa que a assembleia de que trata o edital será realizada em data a definir."]
+        en = ["The company informs that the meeting of the shareholders will be held in its own time and that."]
+        segs = segment.segmentar([pt, en, pt])
+        self.assertEqual([s.segmento_id for s in segs], ["p1.s1", "p3.s1"])
+
+    def test_pagina_sem_corpo(self):
+        self.assertEqual(segment.segmentar([[], ["FATO RELEVANTE"]]), [])
+
+    # --- Limites conhecidos (A6): marcados como falha esperada; passam a "unexpected success" quando
+    # --- alguém resolver (aí remover o decorador). Não gastar tempo aqui sem pedido explícito.
+    @unittest.expectedFailure
+    def test_tenda_cabecalho_nao_deveria_vazar_para_s1(self):
+        segs = segment.segmentar(paginas_fixture("tenda"))
+        self.assertNotIn("CNPJ", segs[0].trecho)
+
+    @unittest.expectedFailure
+    def test_tenda_tabela_nao_deveria_virar_sentenca(self):
+        segs = segment.segmentar(paginas_fixture("tenda"))
+        self.assertFalse(any("Anterior Atual Inferior Superior" in s.trecho for s in segs))
+
+    @unittest.expectedFailure
+    def test_azul_titulo_nao_deveria_vazar_para_s1(self):
+        segs = segment.segmentar(paginas_fixture("azul"))
+        self.assertNotIn("Março | 2025", segs[0].trecho)
+
+
+class RulesTest(unittest.TestCase):
+    def valores(self, texto):
+        return rules.extrair_valores(texto)
+
+    def test_regressao_milhoes_nao_vira_mil(self):
+        v = self.valores("redução de até US$ 144 milhões, que restará")
+        self.assertEqual((v[0]["numero"], v[0]["moeda"], v[0]["texto"]), (144_000_000, "USD", "US$ 144 milhões"))
+
+    def test_escalas_e_formatos_numericos(self):
+        self.assertEqual(self.valores("R$ 1,5 bilhão")[0]["numero"], 1_500_000_000)
+        self.assertEqual(self.valores("R$ 1.234,56")[0]["numero"], 1234.56)
+        self.assertEqual(self.valores("R$ 12 mil")[0]["numero"], 12_000)
+        self.assertEqual(self.valores("143 milhões de reais")[0]["moeda"], "BRL")
+
+    def test_ponto_final_da_frase_nao_entra_no_valor(self):
+        v = self.valores("custou R$ 500 milhões.")
+        self.assertEqual(v[0]["texto"], "R$ 500 milhões")
+        self.assertEqual(self.valores("pagou R$ 10.")[0]["texto"], "R$ 10")
+
+    def test_qualificadores(self):
+        casos = {"até US$ 5 milhões": "ate", "aproximadamente US$ 5 milhões": "aprox", "cerca de R$ 5 mil": "aprox",
+                 "em torno de R$ 5 mil": "aprox", "mais de R$ 500 milhões": "mais_de", "superior a R$ 5 mil": "mais_de",
+                 "menos de R$ 5 mil": "menos_de", "de R$ 5 mil": "exato"}
+        for texto, esperado in casos.items():
+            with self.subTest(texto=texto):
+                self.assertEqual(self.valores(texto)[0]["qualificador"], esperado)
+
+    def test_percentual(self):
+        v = self.valores("desconto de 100% dos juros, limitado a 70,5% do valor")
+        self.assertEqual([(x["tipo"], x["numero"], x["moeda"]) for x in v],
+                         [("percentual", 100, None), ("percentual", 70.5, None)])
+
+    def test_faixa_monetaria_com_escala_so_no_segundo(self):
+        v = self.valores("receita entre R$ 10 e R$ 20 milhões em 2025")
+        self.assertEqual(len(v), 1)
+        self.assertEqual((v[0]["qualificador"], v[0]["numero"], v[0]["numero_max"]), ("faixa", 10_000_000, 20_000_000))
+        self.assertEqual(v[0]["texto"], "R$ 10 e R$ 20 milhões")
+
+    def test_faixa_percentual_de_a(self):
+        v = self.valores("margem de 34,0% a 36,0%")
+        self.assertEqual((v[0]["qualificador"], v[0]["numero"], v[0]["numero_max"]), ("faixa", 34, 36))
+
+    def test_e_entre_moedas_diferentes_nao_e_faixa(self):
+        v = self.valores("entre US$ 5 milhões e R$ 7 milhões")
+        self.assertEqual([x["qualificador"] for x in v], ["exato", "exato"])
+
+    def test_erro_do_emissor_nao_e_corrigido(self):
+        v = self.valores("de US$ 270 milhões em 2025, para R$ 493 milhões até o final de 2026")
+        self.assertEqual([x["moeda"] for x in v], ["USD", "BRL"])
+
+    def test_datas_posterior_ao_corte(self):
+        d = rules.extrair_datas("divulgado em 5 de dezembro de 2025 e 30 de junho de 2025", "2025-07-11")
+        self.assertEqual([(x["iso"], x["posterior_ao_corte"]) for x in d],
+                         [("2025-12-05", True), ("2025-06-30", False)])
+
+    def test_data_de_norma_e_ignorada(self):
+        d = rules.extrair_datas("Lei nº 6.404, de 15 de dezembro de 1976, e Resolução CVM nº 44, de 23 de agosto de 2021, "
+                                "em 08 de fevereiro de 2025", "2025-02-10")
+        self.assertEqual([x["iso"] for x in d], ["2025-02-08"])
+
+    def test_data_invalida_e_ordinal(self):
+        self.assertEqual(rules.extrair_datas("31 de fevereiro de 2025", "2025-12-31"), [])
+        self.assertEqual(rules.extrair_datas("1º de março de 2025", "2025-12-31")[0]["iso"], "2025-03-01")
+
+    def test_lacunas_derivadas_dos_papeis(self):
+        evs = [{"papeis": ["fato_evento"], "valores": []}]
+        self.assertEqual(rules.derivar_lacunas(evs), rules.ORDEM_LACUNAS)  # tudo ausente, na ordem do contrato
+        evs = [{"papeis": ["quantificacao", "prazo"], "valores": [{"tipo": "percentual"}]},
+               {"papeis": ["impacto_declarado", "mitigacao", "condicao_ou_incerteza"], "valores": []}]
+        self.assertEqual(rules.derivar_lacunas(evs), ["sem_valor_financeiro"])  # percentual não é valor monetário
+
+    def test_sem_quantificacao_vem_do_papel_nao_dos_valores(self):
+        evs = [{"papeis": ["fato_evento", "prazo", "impacto_declarado", "mitigacao", "condicao_ou_incerteza"],
+                "valores": [{"tipo": "monetario"}]}]
+        self.assertEqual(rules.derivar_lacunas(evs), ["sem_quantificacao"])
+
+    def test_baseline_so_deriva_sem_valor_financeiro(self):
+        evs = [{"papeis": ["fato_evento"], "valores": []}]
+        self.assertEqual(rules.derivar_lacunas(evs, usar_papeis=False), ["sem_valor_financeiro"])
+        evs[0]["valores"] = [{"tipo": "monetario"}]
+        self.assertEqual(rules.derivar_lacunas(evs, usar_papeis=False), [])
+
+    def test_oraculo_independente_concorda_com_a_regra(self):
+        for nome in CASOS:
+            ref = exemplo(nome)
+            self.assertEqual(rules.derivar_lacunas(ref["evidencias"]), ref["lacunas"])
+
+
+def sem_agente(saida: dict) -> dict:
+    return {k: v for k, v in saida.items() if k != "agente"}
+
+
+class PipelineTest(TmpDirMixin, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        self.pdf = self.tmp / "doc.pdf"
+        self.pdf.write_bytes(PDF_FALSO)
+
+    def rodar(self, nome="cosan", paginas=None, rotulador=None, **kw):
+        ref = exemplo(nome)
+        paginas = paginas if paginas is not None else paginas_fixture(nome)
+        args = dict(arquivo_local=self.pdf, metadados=metadados_de(ref), manifesto=self.tmp / "nao_existe.sqlite",
+                    extrator=lambda _p: paginas)
+        args.update(kw)
+        caso = CASOS[nome]
+        if rotulador is None:
+            return pipeline.gerar_baseline(caso["protocolo"], 1, caso["corte"], **args)
+        return pipeline.gerar_evidencias(caso["protocolo"], 1, caso["corte"], rotulador=rotulador,
+                                         modelo="llm-falso", **args)
+
+    def assertValida(self, saida, usar_papeis=True):
+        self.assertEqual(contrato.erros_schema(saida), [])
+        self.assertEqual(contrato.erros_semanticos(saida, usar_papeis=usar_papeis), [])
+
+    def test_baseline_cosan_partes_de_codigo_iguais_a_referencia(self):
+        saida = self.rodar("cosan")
+        ref = exemplo("cosan")
+        self.assertValida(saida, usar_papeis=False)
+        self.assertEqual(saida["status"], "ok")
+        self.assertEqual(saida["agente"]["modelo"], baseline.MODELO_BASELINE)
+        for mine, theirs in zip(saida["evidencias"], ref["evidencias"]):
+            for campo in ("segmento_id", "trecho", "pagina", "char_inicio", "char_fim", "valores", "datas",
+                          "verificada_no_original"):
+                self.assertEqual(mine[campo], theirs[campo], f"{theirs['segmento_id']}.{campo}")
+            self.assertEqual(mine["papeis"], ["fato_evento"])
+        self.assertEqual(len(saida["evidencias"]), len(ref["evidencias"]))
+        self.assertEqual(saida["lacunas"], ["sem_valor_financeiro"])
+        self.assertEqual(saida["documento"]["sha256"], hashlib.sha256(PDF_FALSO).hexdigest())
+
+    def test_baseline_mrv_mantem_boilerplate_e_avisa_data_futura(self):
+        saida = self.rodar("mrv")
+        ref = exemplo("mrv")
+        self.assertValida(saida, usar_papeis=False)
+        self.assertEqual([e["segmento_id"] for e in saida["evidencias"]], ["p1.s1", "p1.s2", "p1.s3", "p1.s4", "p1.s5"])
+        for mine, theirs in zip(saida["evidencias"], ref["evidencias"]):
+            for campo in ("trecho", "char_inicio", "char_fim", "valores", "datas"):
+                self.assertEqual(mine[campo], theirs[campo], f"{theirs['segmento_id']}.{campo}")
+        self.assertEqual(saida["avisos"], ref["avisos"])
+        self.assertEqual(saida["lacunas"], [])
+
+    def test_com_rotulador_igual_a_referencia_a_saida_e_identica_ao_exemplo(self):
+        """Código + papéis da referência = exemplo do contrato, campo a campo (menos o bloco `agente`)."""
+        for nome in CASOS:
+            with self.subTest(caso=nome):
+                ref = exemplo(nome)
+                papeis = {e["segmento_id"]: e["papeis"] for e in ref["evidencias"]}  # s5 da MRV ausente = descartada
+                saida = self.rodar(nome, rotulador=lambda segs: papeis)
+                self.assertValida(saida)
+                # o PDF aqui é falso: o sha256 é o dele (o do PDF real é conferido em RealPdfTest)
+                self.assertEqual(saida["documento"]["sha256"], hashlib.sha256(PDF_FALSO).hexdigest())
+                saida["documento"]["sha256"] = ref["documento"]["sha256"]
+                self.assertEqual(sem_agente(saida), sem_agente(ref))
+
+    def test_rotulador_que_descarta_tudo(self):
+        saida = self.rodar("cosan", rotulador=lambda segs: {})
+        self.assertEqual(saida["status"], "evidencia_insuficiente")
+        self.assertEqual(saida["evidencias"], [])
+        self.assertEqual(contrato.erros_schema(saida), [])
+
+    def test_texto_insuficiente(self):
+        saida = self.rodar("cosan", paginas=[["Imagem escaneada"]] * 6)
+        self.assertEqual(saida["status"], "texto_insuficiente")
+        self.assertIn("OCR não aplicado", saida["motivo_status"])
+        self.assertEqual(contrato.erros_schema(saida), [])
+
+    def test_extracao_falha(self):
+        def quebra(_p):
+            raise extract.ExtracaoErro("pdftotext falhou")
+
+        saida = self.rodar("cosan", extrator=quebra)
+        self.assertEqual(saida["status"], "falha")
+        self.assertIn("extração", saida["motivo_status"])
+        self.assertEqual(contrato.erros_schema(saida), [])
+
+    def test_so_pagina_em_ingles(self):
+        ingles = [["The company informs that the meeting of the shareholders will be held in its own time and that "
+                   "the board of directors approved the terms of the transaction in the best interest of all."] * 3]
+        saida = self.rodar("cosan", paginas=ingles)
+        self.assertEqual(saida["status"], "evidencia_insuficiente")
+        self.assertEqual(contrato.erros_schema(saida), [])
+
+    def test_pagina_vazia_gera_texto_parcial(self):
+        saida = self.rodar("cosan", paginas=paginas_fixture("cosan") + [[]])
+        self.assertEqual(saida["status"], "ok")
+        self.assertEqual([a["codigo"] for a in saida["avisos"]], ["texto_parcial"])
+        self.assertIsNone(saida["avisos"][0]["evidencia"])
+        self.assertValida(saida, usar_papeis=False)
+
+    def test_documento_fora_do_corpus_tem_documento_parcial_valido(self):
+        saida = pipeline.gerar_baseline("INEXISTENTE", 1, "2025-01-01", manifesto=self.tmp / "nao_existe.sqlite",
+                                        extrator=lambda _p: [])
+        self.assertEqual(saida["status"], "falha")
+        self.assertEqual(saida["documento"]["sha256"], None)
+        self.assertEqual(contrato.erros_schema(saida), [])
+
+    def test_versao_nao_vigente_vira_aviso_na_saida(self):
+        manifesto = self.tmp / "m.sqlite"
+        sha = hashlib.sha256(PDF_FALSO).hexdigest()
+        criar_manifesto(manifesto, [{"protocol": "P1", "version": "1", "local_path": "doc.pdf", "sha256": sha},
+                                    {"protocol": "P1", "version": "2", "status": "pending"}])
+        saida = pipeline.gerar_baseline("P1", 1, "2025-02-10", manifesto=manifesto, raiz=self.tmp, dir_ipe=self.tmp,
+                                        extrator=lambda _p: paginas_fixture("cosan"))
+        self.assertEqual(saida["status"], "ok")
+        self.assertEqual([a["codigo"] for a in saida["avisos"]], ["versao_nao_vigente"])
+        self.assertValida(saida, usar_papeis=False)
+
+    def test_data_corte_obrigatoria_e_iso(self):
+        for corte in ("", "10/02/2025", None):
+            with self.subTest(corte=corte), self.assertRaises(ValueError):
+                pipeline.gerar_baseline("P1", 1, corte, extrator=lambda _p: [])
+
+    def test_sem_campos_cortados_e_duracao_preenchida(self):
+        saida = self.rodar("cosan")
+        self.assertEqual(set(saida["agente"]["duracao_ms"]), {"extracao", "llm", "verificacao"})
+        self.assertEqual(saida["modo"], "completo")
+
+    def test_cli_exige_baseline(self):
+        from evidencias.__main__ import main
+
+        with self.assertRaises(SystemExit) as ctx, contextlib.redirect_stderr(io.StringIO()):
+            main(["--protocolo", "x", "--data-corte", "2025-01-01"])
+        self.assertEqual(ctx.exception.code, 2)
+
+
+@unittest.skipUnless(shutil.which("pdftotext"), "poppler (pdftotext) não instalado")
+class RealPdfTest(unittest.TestCase):
+    """Poppler de verdade em 2 PDFs de tmp/ (ignorado pelo Git). Pulado se os PDFs não existirem."""
+
+    PDFS = {"cosan": RAIZ / "tmp/evidencias_proto/cases/cosan_incendio_moove.pdf",
+            "mrv": RAIZ / "tmp/evidencias_proto/cases/mrv_impairment_resia.pdf"}
+
+    def test_pdf_real_reproduz_o_exemplo_nas_partes_de_codigo(self):
+        for nome, pdf in self.PDFS.items():
+            with self.subTest(caso=nome):
+                if not pdf.exists():
+                    self.skipTest(f"{pdf.name} ausente")
+                ref = exemplo(nome)
+                saida = pipeline.gerar_baseline(CASOS[nome]["protocolo"], 1, CASOS[nome]["corte"], arquivo_local=pdf,
+                                                metadados=metadados_de(ref), manifesto=Path("/nao/existe.sqlite"))
+                self.assertEqual(saida["status"], "ok")
+                self.assertEqual(saida["documento"], ref["documento"])  # inclui o sha256 do PDF real
+                self.assertEqual(contrato.erros_schema(saida), [])
+                mine = {e["segmento_id"]: e for e in saida["evidencias"]}
+                for theirs in ref["evidencias"]:
+                    for campo in ("trecho", "pagina", "char_inicio", "char_fim", "valores", "datas"):
+                        self.assertEqual(mine[theirs["segmento_id"]][campo], theirs[campo])
+                self.assertEqual(saida["avisos"], ref["avisos"])
+
+
+if __name__ == "__main__":
+    unittest.main()
