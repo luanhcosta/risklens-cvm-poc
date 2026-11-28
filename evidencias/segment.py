@@ -18,16 +18,21 @@ Fronteira de sentença: ponto/!/? (mais aspas ou parênteses de fechamento) + es
 parêntese de abertura opcionais), exceto abreviações, siglas e iniciais; numeração de lista (1., 2., i., ii.)
 abre a sentença seguinte em vez de fechar a anterior.
 
-Tabelas (ex.: guidance, cronograma de pagamentos) viram UM segmento (`tipo = "tabela"`):
+Tabelas (ex.: guidance, cronograma de pagamentos) viram UM segmento comum, com o seu `segmento_id` (o contrato de
+saída não tem campo próprio para tabela: `tipo`, `layout` e `ordem_confiavel` são só internos):
 - com o texto do `pdftotext -layout`: regiões de linhas alinhadas em colunas são mapeadas para as linhas do
-  texto normalizado (por igualdade das células) e o segmento ganha `layout` (texto com colunas preservadas);
-- sem layout (ou região não mapeada): heurística sobre as linhas normalizadas (linhas curtas e numéricas).
+  texto normalizado (por igualdade das células). Isso acha tabelas que a heurística não vê (cronograma de datas)
+  e permite saber se a ORDEM de leitura do `trecho` é confiável: compara a sequência de células do texto normal
+  com a leitura linha a linha do layout. Se diferem (rótulos depois dos números, colunas embaralhadas), o
+  pipeline avisa com `texto_parcial`; o `trecho` continua literal;
+- sem layout (ou região não mapeada): heurística sobre as linhas normalizadas (linhas curtas e numéricas); a
+  ordem de leitura fica desconhecida (nenhum aviso).
 
 Limites conhecidos:
 - números de tabela SEM moeda/unidade junto ao número ("34,0", "4.100,0") não viram `valores`, mesmo quando
   o título da tabela traz a unidade ("(R$ Milhões)"): inferir unidade pelo título arrisca errar a escala;
-- o `trecho` da tabela é o texto das células em ordem de leitura do `pdftotext` (pode vir embaralhado);
-  a leitura confiável é o `layout`, que só existe para regiões que o `-layout` alinhou em colunas;
+- o `trecho` da tabela é o texto das células em ordem de leitura do `pdftotext` e pode vir embaralhado; só
+  sabemos disso (e avisamos) quando o `-layout` alinhou a tabela, e o alinhamento em si não é entregue;
 - layout em duas colunas lado a lado (PT | EN) sai intercalado linha a linha: essas sentenças ficam "mistas";
 - sem linha-título reconhecida, o corpo é a página inteira (pode incluir cabeçalho);
 - assinatura, contatos e avisos legais ao fim não são removidos aqui (o rotulador os descarta).
@@ -97,7 +102,8 @@ class Segmento:
     texto_pagina: str  # texto normalizado da página (base dos offsets)
     tipo: str = "sentenca"  # sentenca | tabela
     idioma: str = "pt"      # pt | misto (sentença só em inglês é descartada)
-    layout: str | None = None  # só tabela: texto do pdftotext -layout com as colunas preservadas
+    layout: str | None = None  # só tabela, uso interno: texto do pdftotext -layout com as colunas preservadas
+    ordem_confiavel: bool | None = None  # só tabela com layout: a ordem das células do trecho bate com o layout?
 
     def conferido(self) -> bool:
         return self.texto_pagina[self.char_inicio:self.char_fim] == self.trecho
@@ -289,6 +295,14 @@ def regioes_de_tabela(texto_layout: str) -> list[str]:
     return regioes
 
 
+def ordem_de_leitura_confiavel(linhas_da_tabela: list[str], regiao_layout: str) -> bool:
+    """A sequência de células do texto normal é igual à leitura linha a linha do layout?
+    (Tenda p1: sim. Tenda p2, com 'Atual*' e 'Consolidado' depois dos números, e a tabela de datas da BB: não.)"""
+    normal = [" ".join(l.split()) for l in linhas_da_tabela]
+    layout = [c for l in regiao_layout.split("\n") for c in _celulas_layout(l)]
+    return normal == layout
+
+
 def _mapear_regiao(linhas: list[str], ini: int, fim: int, regiao: str,
                    ocupadas: list[tuple[int, int]]) -> tuple[int, int] | None:
     """Acha, entre as linhas normalizadas do corpo, a sequência contígua cujas linhas são células da região
@@ -369,8 +383,9 @@ def segmentar(paginas: list[list[str]], idioma_alvo: str = "pt",
                 ultimo_idioma = lingua if lingua != "misto" else ultimo_idioma
                 if lingua not in (idioma_alvo, "misto"):
                     continue  # o id (n) já foi consumido: ele não depende do classificador de idioma
+                ordem = ordem_de_leitura_confiavel(linhas[a:b], layout) if (tipo == "tabela" and layout) else None
                 seg = Segmento(f"p{numero}.s{n}", numero, base + ca, base + cb, corpo[ca:cb], texto, tipo,
-                               "misto" if lingua == "misto" else idioma_alvo, layout)
+                               "misto" if lingua == "misto" else idioma_alvo, layout, ordem)
                 assert seg.conferido(), f"offset inconsistente em {seg.segmento_id}"
                 segmentos.append(seg)
     return segmentos

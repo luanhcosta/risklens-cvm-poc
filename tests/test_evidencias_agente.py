@@ -467,6 +467,16 @@ class LayoutTabelaTest(unittest.TestCase):
         self.assertIn("Atual*", tabela.layout)
         self.assertLess(tabela.layout.index("Anterior"), tabela.layout.index("Atual*"))
 
+    def test_ordem_de_leitura_confiavel_por_tabela(self):
+        p1 = self.tabelas(self.segs("tenda", layout_fixture("tenda")))
+        self.assertEqual([s.ordem_confiavel for s in p1], [True, True])
+        p2 = self.tabelas(self.segs("tenda_p2", layout_fixture("tenda_p2")))
+        self.assertEqual([s.ordem_confiavel for s in p2], [False])  # rótulos depois dos números
+        bb = self.tabelas(self.segs("bb", layout_fixture("bb")))
+        self.assertEqual([s.ordem_confiavel for s in bb], [False])  # colunas embaralhadas
+        sem = self.tabelas(self.segs("tenda", None))
+        self.assertEqual([s.ordem_confiavel for s in sem], [None, None])  # sem layout: desconhecida
+
     def test_bb_tabela_de_datas_vira_segmento_e_nao_cola_na_prosa(self):
         segs = self.segs("bb", layout_fixture("bb"))
         tabelas = self.tabelas(segs)
@@ -750,32 +760,49 @@ class PipelineTest(TmpDirMixin, unittest.TestCase):
             with self.subTest(corte=corte), self.assertRaises(ValueError):
                 pipeline.gerar_baseline("P1", 1, corte, extrator=lambda _p: [])
 
-    def test_tipo_segmento_so_aparece_para_tabela(self):
-        cosan = self.rodar("cosan")
-        self.assertTrue(all("tipo_segmento" not in e for e in cosan["evidencias"]))  # exemplos Cosan/MRV intactos
-        tenda = pipeline.gerar_baseline("TENDA-P1", 1, "2025-08-07", arquivo_local=self.pdf,
-                                        metadados={"categoria": "Fato Relevante", "assunto": "Guidance", "codigo_cvm": "21148",
-                                                   "data_entrega": "2025-08-07"},
-                                        manifesto=self.tmp / "nao_existe.sqlite",
-                                        extrator=lambda _p: paginas_fixture("tenda"))
-        self.assertEqual(contrato.erros_schema(tenda), [])
-        self.assertEqual(contrato.erros_semanticos(tenda, usar_papeis=False), [])
-        tipos = {e["segmento_id"]: e.get("tipo_segmento") for e in tenda["evidencias"]}
-        self.assertEqual([i for i, t in tipos.items() if t == "tabela"], ["p1.s4", "p1.s7"])
-        self.assertTrue(all(t in (None, "tabela") for t in tipos.values()))
-
-    def test_tabela_com_layout_no_pipeline(self):
+    def pipeline_tenda(self, paginas, layout):
         meta = {"categoria": "Fato Relevante", "assunto": "Guidance", "codigo_cvm": "21148", "data_entrega": "2025-08-07"}
-        saida = pipeline.gerar_baseline("TENDA-P1", 1, "2025-08-07", arquivo_local=self.pdf, metadados=meta,
-                                        manifesto=self.tmp / "nao_existe.sqlite",
-                                        extrator=lambda _p: paginas_fixture("tenda"),
-                                        layout_extrator=lambda _p: layout_fixture("tenda"))
+        return pipeline.gerar_baseline("TENDA-P1", 1, "2025-08-07", arquivo_local=self.pdf, metadados=meta,
+                                       manifesto=self.tmp / "nao_existe.sqlite",
+                                       extrator=lambda _p: paginas, layout_extrator=lambda _p: layout)
+
+    def test_tabela_e_evidencia_comum_sem_campos_novos(self):
+        """Contrato congelado: tabela é uma evidência com os mesmos campos de qualquer sentença."""
+        saida = self.pipeline_tenda(paginas_fixture("tenda"), layout_fixture("tenda"))
         self.assertValida(saida, usar_papeis=False)
-        com_layout = [e["segmento_id"] for e in saida["evidencias"] if "tabela_layout" in e]
-        self.assertEqual(com_layout, ["p1.s4", "p1.s7"])
-        self.assertTrue(all(e["tipo_segmento"] == "tabela" for e in saida["evidencias"] if "tabela_layout" in e))
-        self.assertTrue(all("tabela_layout" not in e for e in saida["evidencias"] if "tipo_segmento" not in e))
-        self.assertTrue(all(e["valores"] == [] for e in saida["evidencias"] if "tabela_layout" in e))  # número nu fica fora
+        campos = {"segmento_id", "trecho", "pagina", "char_inicio", "char_fim", "papeis", "valores", "datas",
+                  "verificada_no_original"}
+        self.assertTrue(all(set(e) == campos for e in saida["evidencias"]))
+        tabelas = [e for e in saida["evidencias"] if e["trecho"].startswith("Limites de")]
+        self.assertEqual([e["segmento_id"] for e in tabelas], ["p1.s4", "p1.s7"])
+        self.assertTrue(all(e["verificada_no_original"] and e["valores"] == [] for e in tabelas))  # número nu fora
+
+    def test_tabela_com_ordem_confiavel_nao_gera_aviso(self):
+        saida = self.pipeline_tenda(paginas_fixture("tenda"), layout_fixture("tenda"))
+        self.assertEqual([a for a in saida["avisos"] if a["codigo"] == "texto_parcial"], [])
+
+    def test_tabela_com_ordem_duvidosa_gera_aviso_apontando_o_segmento(self):
+        saida = self.pipeline_tenda(paginas_fixture("tenda_p2"), layout_fixture("tenda_p2"))
+        self.assertValida(saida, usar_papeis=False)
+        avisos = [a for a in saida["avisos"] if a["codigo"] == "texto_parcial"]
+        self.assertEqual(len(avisos), 1)
+        self.assertEqual(avisos[0]["evidencia"], "p1.s1")
+        self.assertIn("fora da ordem de leitura", avisos[0]["detalhe"])
+        tabela = next(e for e in saida["evidencias"] if e["segmento_id"] == "p1.s1")
+        self.assertTrue(tabela["trecho"].endswith("289,4 Atual* Consolidado"))  # o trecho segue literal, e ambíguo
+
+    def test_sem_layout_nao_ha_aviso_de_ordem(self):
+        saida = self.pipeline_tenda(paginas_fixture("tenda_p2"), None)
+        self.assertEqual([a for a in saida["avisos"] if a["codigo"] == "texto_parcial"], [])
+
+    def test_aviso_de_ordem_some_se_o_rotulador_descarta_a_tabela(self):
+        papeis_vazio = lambda segs: {s.segmento_id: (["fato_evento"] if not s.trecho.startswith("Limites de") else []) for s in segs}
+        meta = {"categoria": "Fato Relevante", "assunto": "x", "codigo_cvm": "1", "data_entrega": "2025-08-07"}
+        saida = pipeline.gerar_evidencias("P", 1, "2025-08-07", rotulador=papeis_vazio, modelo="falso", usar_papeis=False,
+                                          arquivo_local=self.pdf, metadados=meta, manifesto=self.tmp / "nao_existe.sqlite",
+                                          extrator=lambda _p: paginas_fixture("tenda_p2") + [["Texto de que trata o fato relevante em questão."]],
+                                          layout_extrator=lambda _p: layout_fixture("tenda_p2"))
+        self.assertEqual([a for a in saida["avisos"] if a["codigo"] == "texto_parcial"], [])  # descartada: sem aviso órfão
 
     def test_layout_que_falha_nao_derruba_o_pipeline(self):
         def quebra(_p):
@@ -783,7 +810,7 @@ class PipelineTest(TmpDirMixin, unittest.TestCase):
 
         saida = self.rodar("cosan", layout_extrator=quebra)
         self.assertEqual(saida["status"], "ok")
-        self.assertTrue(all("tabela_layout" not in e for e in saida["evidencias"]))
+        self.assertEqual([a for a in saida["avisos"] if a["codigo"] == "texto_parcial"], [])
 
     def test_layout_desligado(self):
         self.assertEqual(self.rodar("cosan", layout_extrator=None)["status"], "ok")
@@ -852,8 +879,11 @@ class RealPdfTest(unittest.TestCase):
                 self.assertEqual(saida["status"], "ok")
                 self.assertEqual(contrato.erros_schema(saida), [])
                 self.assertEqual(contrato.erros_semanticos(saida, usar_papeis=False), [])
-                n = sum("tabela_layout" in e for e in saida["evidencias"])
-                self.assertEqual(n, {"tenda": 3, "bb": 1}[nome])  # tenda: p1 x2 + p2 (a EN da p4 é descartada)
+                self.assertTrue(all("tipo_segmento" not in e and "tabela_layout" not in e for e in saida["evidencias"]))
+                ordem = [a for a in saida["avisos"] if "fora da ordem" in a["detalhe"]]
+                # tenda: só a tabela da p2 (as da p1 estão em ordem); bb: a tabela de datas
+                self.assertEqual(len(ordem), 1)
+                self.assertEqual(ordem[0]["evidencia"], {"tenda": "p2.s1", "bb": "p1.s4"}[nome])
 
 
 if __name__ == "__main__":

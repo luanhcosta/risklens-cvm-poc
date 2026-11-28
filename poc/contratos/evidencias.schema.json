@@ -281,18 +281,6 @@
         },
         "verificada_no_original": {
           "type": "boolean"
-        },
-        "tipo_segmento": {
-          "description": "Opcional; ausente = sentenca. 'tabela' = bloco tabular de células curtas (ex.: guidance), um segmento só.",
-          "enum": [
-            "sentenca",
-            "tabela"
-          ]
-        },
-        "tabela_layout": {
-          "description": "Opcional; só em tipo_segmento = tabela. Texto da tabela com as colunas alinhadas (pdftotext -layout), linhas separadas por \\n. O trecho continua sendo a citação literal; para LER a tabela, prefira este campo.",
-          "type": "string",
-          "minLength": 1
         }
       }
     },

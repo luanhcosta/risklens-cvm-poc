@@ -127,10 +127,11 @@ def gerar_evidencias(
             "datas": rules.extrair_datas(seg.trecho, data_corte),
             "verificada_no_original": seg.conferido(),
         }
-        if seg.tipo != "sentenca":
-            evidencia["tipo_segmento"] = seg.tipo  # campo opcional do contrato: ausente = sentenca
-        if seg.layout:
-            evidencia["tabela_layout"] = seg.layout  # campo opcional: tabela com colunas alinhadas
+        # contrato congelado: tabela é uma evidência comum (sem campo próprio); só a ordem duvidosa é avisada
+        if seg.ordem_confiavel is False:
+            avisos.append({"codigo": "texto_parcial", "evidencia": seg.segmento_id,
+                           "detalhe": "tabela com células fora da ordem de leitura (rótulos e números podem estar "
+                                      "desalinhados): não associe números a rótulos ou colunas só pela ordem do trecho"})
         if seg.idioma == "misto":
             avisos.append({"codigo": "texto_parcial", "evidencia": seg.segmento_id,
                            "detalhe": "sentença com português e inglês misturados (provável layout em duas colunas)"})
