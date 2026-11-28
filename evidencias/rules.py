@@ -79,15 +79,29 @@ def _valor_absoluto(item: _Item, escala: int | None) -> Decimal:
     return item.numero * (escala or 1)
 
 
+_PAR = r"(?:\s*\([^)]{0,80}\))?"  # extenso entre parênteses logo após o número: "34,0% (trinta e quatro por cento)"
+_PREFIXO_ENTRE = re.compile(r"\bentre\s+(?:o\s+)?(?:mínimo\s+de\s+)?$", re.I)
+_PREFIXO_DE = re.compile(r"\bde\s*$", re.I)
+_PREFIXO_MINIMO = re.compile(r"\bmínimo\s+de\s*$", re.I)
+_SEP_E = re.compile(rf"{_PAR}\s+e\s+(?:o\s+)?(?:máximo\s+de\s+)?", re.I)
+_SEP_A = re.compile(rf"{_PAR}\s+(?:a|até)\s+", re.I)
+_SEP_MAXIMO = re.compile(rf"{_PAR}\s+e\s+(?:o\s+)?máximo\s+de\s+", re.I)
+_JANELA_PREFIXO_FAIXA = 30
+
+
 def _eh_faixa(trecho: str, a: _Item, b: _Item) -> bool:
-    """'entre X e Y' ou 'de X a Y', com X e Y do mesmo tipo e moeda."""
+    """Faixa entre dois itens do mesmo tipo e moeda, nas formas:
+    'entre X e Y' (aceita 'entre o mínimo de X e o máximo de Y'), 'de X a Y' / 'de X até Y' e
+    'mínimo de X e máximo de Y'. O extenso entre parênteses depois de X é tolerado. Só regex, sem LLM."""
     if (a.tipo, a.moeda) != (b.tipo, b.moeda):
         return False
     separador = trecho[a.fim:b.inicio]
-    antes = trecho[max(0, a.inicio - 8):a.inicio]
-    if re.fullmatch(r"\s+e\s+", separador) and re.search(r"\bentre\s*$", antes, re.I):
-        return True
-    return bool(re.fullmatch(r"\s+a\s+", separador) and re.search(r"\bde\s*$", antes, re.I))
+    antes = trecho[max(0, a.inicio - _JANELA_PREFIXO_FAIXA):a.inicio]
+    return bool(
+        (_PREFIXO_ENTRE.search(antes) and _SEP_E.fullmatch(separador))
+        or (_PREFIXO_DE.search(antes) and _SEP_A.fullmatch(separador))
+        or (_PREFIXO_MINIMO.search(antes) and _SEP_MAXIMO.fullmatch(separador))
+    )
 
 
 def extrair_valores(trecho: str) -> list[dict]:

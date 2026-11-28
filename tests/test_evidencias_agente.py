@@ -10,6 +10,7 @@ import csv
 import hashlib
 import io
 import json
+import re
 import shutil
 import sqlite3
 import tempfile
@@ -216,6 +217,53 @@ class SegmentTest(unittest.TestCase):
     def test_pagina_sem_corpo(self):
         self.assertEqual(segment.segmentar([[], ["FATO RELEVANTE"]]), [])
 
+    # --- fronteira de sentença: abreviações, iniciais, siglas e numeração de lista (regras gerais) ---
+    def trechos(self, texto):
+        return [s.trecho for s in segment.segmentar([[texto]])]
+
+    def test_inicial_sozinha_nao_corta_mas_letra_de_classe_corta(self):
+        base = "reportagem no jornal O Estado de S. Paulo sobre a oferta de que trata o fato."
+        self.assertEqual(len(self.trechos(base)), 1)
+        self.assertEqual(len(self.trechos("Foram emitidas ações classe B. As ações serão listadas de que trata o edital.")), 2)
+        self.assertEqual(len(self.trechos("Contratou a J. P. Morgan para assessorar de que trata o fato relevante.")), 1)
+
+    def test_sigla_com_pontos_nao_corta_mas_url_corta(self):
+        self.assertEqual(len(self.trechos("Registrada na U.S. Securities and Exchange Commission de que trata o fato.")), 1)
+        self.assertEqual(len(self.trechos("Veja o site www.sec.gov. A Companhia informará de que trata o assunto.")), 2)
+
+    def test_abreviacoes_comuns_nao_cortam(self):
+        for texto in ("A Foo Ltda. Brasileira de que trata o fato informou.", "O Sr. Silva é o diretor de que trata o fato.",
+                      "A Cia. Brasileira de Distribuição de que trata o fato informou.", "Conforme art. 157 da Lei de que trata."):
+            with self.subTest(texto=texto):
+                self.assertEqual(len(self.trechos(texto)), 1)
+
+    def test_fim_de_frase_normal_continua_cortando(self):
+        for texto in ("Pagará em 2025. A Companhia informa de que trata o fato.",
+                      "Foi realizada a OPA Saída Nível 2. A Companhia manterá os acionistas de que trata o fato.",
+                      "Operou o Boeing 737. As ações da Companhia de que trata o fato são negociadas.",
+                      "Falou com a Cosan. A Companhia informa de que trata o fato relevante."):
+            with self.subTest(texto=texto):
+                self.assertEqual(len(self.trechos(texto)), 2)
+
+    def test_numeracao_de_lista_abre_a_sentenca_seguinte(self):
+        pag = [["O Banco comunica que:", "2.", "O Conselho aprovou o intervalo de que trata o item.", "3.",
+                "O BB remunerará os acionistas de que trata o item.", "05/03/26", "4.", "Quando a distribuição ocorrer de que trata."]]
+        self.assertEqual([s.trecho for s in segment.segmentar(pag)], [
+            "O Banco comunica que:", "2. O Conselho aprovou o intervalo de que trata o item.",
+            "3. O BB remunerará os acionistas de que trata o item. 05/03/26",
+            "4. Quando a distribuição ocorrer de que trata."])
+
+    def test_bb_real_marcadores_nao_ficam_no_fim_da_sentenca_anterior(self):
+        segs = segment.segmentar(paginas_fixture("bb"))
+        for s in segs:
+            self.assertFalse(re.search(r"(:|\.|\d) \d\.$", s.trecho), s.trecho[-30:])
+        self.assertEqual([s.trecho[:2] for s in segs if s.trecho[:1].isdigit()], ["2.", "3.", "4.", "5."])
+
+    def test_azul_real_s_paulo_nao_parte_a_sentenca(self):
+        s1 = segment.segmentar(paginas_fixture("azul"))[0].trecho
+        self.assertIn("Jornal O Estado de S. Paulo", s1)
+        self.assertTrue(s1.endswith("conforme alterada."))
+
     # --- A6 etapa 1: cabeçalho (Tenda e Azul usam "Fato Relevante" em caixa mista) ---
     def test_tenda_cabecalho_nao_vaza_para_s1(self):
         segs = segment.segmentar(paginas_fixture("tenda"))
@@ -345,6 +393,40 @@ class RulesTest(unittest.TestCase):
     def test_faixa_percentual_de_a(self):
         v = self.valores("margem de 34,0% a 36,0%")
         self.assertEqual((v[0]["qualificador"], v[0]["numero"], v[0]["numero_max"]), ("faixa", 34, 36))
+
+    def test_faixa_minimo_e_maximo_com_extenso(self):
+        v = self.valores("oscilação entre o mínimo de 34,0% (trinta e quatro por cento) e o máximo de 36,0% (trinta e seis por cento) para")
+        self.assertEqual(len(v), 1)
+        self.assertEqual((v[0]["qualificador"], v[0]["numero"], v[0]["numero_max"]), ("faixa", 34, 36))
+        self.assertTrue(v[0]["texto"].startswith("34,0%") and v[0]["texto"].endswith("36,0%"))
+
+    def test_faixa_monetaria_minimo_maximo(self):
+        v = self.valores("entre o mínimo de R$ 3.800,0 milhões e o máximo de R$ 4.000,0 milhões, e para Alea")
+        self.assertEqual((v[0]["qualificador"], v[0]["numero"], v[0]["numero_max"]), ("faixa", 3_800_000_000, 4_000_000_000))
+        v = self.valores("estima o mínimo de R$ 700,0 milhões e máximo de R$ 800,0 milhões")
+        self.assertEqual(v[0]["qualificador"], "faixa")
+
+    def test_faixa_de_ate(self):
+        v = self.valores("margem de 5% até 7%")
+        self.assertEqual((v[0]["qualificador"], v[0]["numero"], v[0]["numero_max"]), ("faixa", 5, 7))
+
+    def test_tenda_real_todas_as_faixas_minimo_maximo_da_prosa(self):
+        faixas = [v for s in segment.segmentar(paginas_fixture("tenda")) if s.tipo == "sentenca"
+                  for v in rules.extrair_valores(s.trecho) if v["qualificador"] == "faixa"]
+        self.assertEqual([(f["numero"], f["numero_max"]) for f in faixas],
+                         [(34, 36), (20, 24), (36, 37), (6, 10), (3_800_000_000, 4_000_000_000),
+                          (700_000_000, 800_000_000), (4_100_000_000, 4_300_000_000),
+                          (360_000_000, 380_000_000), (360_000_000, 400_000_000), (360_000_000, 400_000_000)])
+        # não sobra nenhum % ou R$ solto "mínimo"/"máximo" fora de faixa nessas frases
+        for s in segment.segmentar(paginas_fixture("tenda")):
+            if s.tipo == "sentenca":
+                for v in rules.extrair_valores(s.trecho):
+                    if v["qualificador"] != "faixa":
+                        self.assertNotIn("mínimo de " + v["texto"], s.trecho)
+
+    def test_mistura_nao_vira_faixa(self):
+        v = self.valores("mínimo de 5% e a empresa pagou 7%")
+        self.assertEqual([x["qualificador"] for x in v], ["exato", "exato"])
 
     def test_e_entre_moedas_diferentes_nao_e_faixa(self):
         v = self.valores("entre US$ 5 milhões e R$ 7 milhões")

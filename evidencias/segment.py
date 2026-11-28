@@ -36,9 +36,26 @@ MIN_FRACAO_NUMERICA = 0.3
 MAX_CARACTERES_TITULO_TABELA = 70
 _CELULA_NUMERICA = re.compile(r"^[(\-+–—]?\s*(R\$|US\$)?\s?[\d.]*\d(,\d+)?\s?(%|p\.p\.|milhões|bilhões|mil)?\)?$|^[-–—]$")
 RODAPE = re.compile(r"^[A-ZÀ-Ú][\wÀ-ú .'-]+,\s+\d{1,2}\s+de\s+[A-Za-zç]+\s+de\s+\d{4}\.?$")
-# abreviações que terminam em ponto sem encerrar a sentença (comparadas em minúsculas, sem o ponto final)
-ABREVIACOES = frozenset({"s.a", "s/a", "art", "arts", "nº", "cia", "ltda", "dr", "dra", "sr", "sra",
-                         "inc", "co", "ltd", "corp", "av", "prof"})
+# Abreviações que terminam em ponto sem encerrar a sentença (minúsculas, sem o ponto final).
+# Além da lista, `_nao_e_fim_de_sentenca` usa regras estruturais (siglas com pontos, iniciais, numeração de lista).
+ABREVIACOES = frozenset({
+    "s.a", "s/a", "art", "arts", "nº", "cia", "ltda", "dr", "dra", "sr", "sra", "srs", "inc", "co", "ltd", "corp",
+    "av", "prof", "eng", "dep", "min", "gov", "pres", "dir", "cons", "cap", "ed", "vol", "ref", "obs", "tel", "fls",
+    "pág", "págs", "p", "cf", "vs", "aprox", "ex", "exmo", "exma",
+})
+# palavras que costumam abrir uma sentença: depois de uma LETRA SOZINHA + ponto, indicam fim de sentença
+# ("ações classe B. As ações...") e não inicial de nome ("S. Paulo").
+INICIOS_DE_SENTENCA = frozenset({
+    "a", "o", "as", "os", "um", "uma", "uns", "umas", "em", "no", "na", "nos", "nas", "para", "por", "com", "de",
+    "do", "da", "dos", "das", "ao", "aos", "à", "às", "se", "não", "este", "esta", "esse", "essa", "isso", "isto",
+    "nesse", "nessa", "neste", "nesta", "desse", "dessa", "deste", "desta", "tal", "tais", "caso", "conforme",
+    "desde", "até", "após", "também", "ainda", "assim", "sobre", "segundo", "quando", "como", "mas", "porém",
+    "entretanto", "contudo", "todavia", "ressalta-se", "informamos", "adicionalmente",
+})
+_SIGLA_COM_PONTOS = re.compile(r"^(?:[^\W\d_]{1,2}\.)+[^\W\d_]{0,2}$")  # S.A | U.S | p.p (mas não "sec.gov")
+_MARCADOR_DE_LISTA = re.compile(r"^\d{1,2}$")
+_ABRE_FECHA = "([{“\"'‘"
+_FECHA = ")]}”\"'’"
 _FIM_DE_SENTENCA = re.compile(r"([.!?])\s+(?=[A-ZÀ-ÚÇ])")
 _STOP_PT = (" de ", " que ", " em ", " do ", " da ", " para ", " aos ")
 _STOP_EN = (" the ", " of ", " and ", " to ", " in ", " its ", " that ")
@@ -134,11 +151,44 @@ def blocos_tabulares(linhas: list[str], ini: int, fim: int) -> list[tuple[int, i
     return blocos
 
 
+def _limpar(palavra: str) -> str:
+    return palavra.lstrip(_ABRE_FECHA).rstrip(_FECHA)
+
+
+def _nao_e_fim_de_sentenca(palavra: str, seguinte: str) -> bool:
+    """`palavra` é o último token antes do ponto (sem ele); `seguinte` é a palavra depois do ponto.
+    Regras estruturais: sigla com pontos (S.A., U.S.), inicial sozinha (S. Paulo), abreviação da lista."""
+    p = _limpar(palavra)
+    if p.lower() in ABREVIACOES or _SIGLA_COM_PONTOS.match(p):
+        return True
+    if len(p) == 1 and p.isalpha() and p.isupper():
+        return _limpar(seguinte).lower() not in INICIOS_DE_SENTENCA
+    return False
+
+
 def cortes_de_sentenca(corpo: str) -> list[tuple[int, int]]:
+    """Fronteiras de sentença: ponto/!/? + espaço + maiúscula, exceto abreviações, siglas e iniciais.
+    Numeração de lista ("...comunica que: 2. O Conselho") não encerra a sentença anterior: a sentença nova
+    começa no número. Erra para o lado de NÃO cortar quando há dúvida estrutural (juntar duas sentenças é
+    menos grave que partir uma no meio)."""
     cortes, inicio = [], 0
     for m in _FIM_DE_SENTENCA.finditer(corpo):
-        palavra = corpo[inicio:m.start() + 1].split()[-1].rstrip(".").lower()
-        if palavra in ABREVIACOES:
+        if m.start() < inicio:
+            continue  # o ponto já ficou para trás de um corte anterior
+        trecho = corpo[inicio:m.start() + 1]
+        palavras = trecho.split()
+        palavra = palavras[-1].rstrip(".!?")
+        seguinte = corpo[m.end():].split(" ", 1)[0]
+        if m.group(1) == "." and _MARCADOR_DE_LISTA.match(palavra):
+            anterior = palavras[-2] if len(palavras) > 1 else None
+            if anterior is None:
+                continue  # o marcador abre a sentença: continua junto do texto seguinte
+            if anterior[-1] in ".:;!?" or not any(c.isalpha() for c in anterior):  # "...: 2." | "...05/03/26 4."
+                fim_anterior = m.start() - len(palavra)  # corta ANTES do marcador
+                cortes.append((inicio, len(corpo[:fim_anterior].rstrip())))
+                inicio = fim_anterior
+                continue
+        if m.group(1) == "." and _nao_e_fim_de_sentenca(palavra, seguinte):
             continue
         cortes.append((inicio, m.start() + 1))
         inicio = m.end()
