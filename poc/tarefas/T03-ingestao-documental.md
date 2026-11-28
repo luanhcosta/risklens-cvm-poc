@@ -7,12 +7,12 @@
 
 ## Objetivo
 
-Transformar metadados do IPE e arquivos CVM em um corpus pesquisável, mantendo documento, página, trecho, data e hash.
+Transformar os documentos originais coletados na T01 em um corpus pesquisável, mantendo documento, página, trecho, data e hash.
 
 ## Passos
 
-- [ ] Resolver as URLs dos documentos selecionados no IPE.
-- [ ] Baixar e guardar os arquivos originais com hash e metadados.
+- [ ] Validar o manifesto e os arquivos originais produzidos pela T01.
+- [ ] Identificar formato, codificação e necessidade de OCR de cada documento.
 - [ ] Extrair texto de PDF, HTML ou outros formatos; usar OCR apenas quando necessário.
 - [ ] Dividir texto em trechos com referência de página ou seção.
 - [ ] Associar cada trecho à companhia e à data de publicação.
