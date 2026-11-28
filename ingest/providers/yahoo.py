@@ -20,6 +20,9 @@ from ingest.period import clamp
 from ingest.providers.base import (
     Context, Item, SourcePlan, Task, resolve_end, resolve_start,
 )
+from ingest.universe import fca_ticker_map, load_overrides, resolve_issuers, write_active
+
+PROJECT_DIR = Path(__file__).resolve().parents[2]
 
 COLUMNS = [
     "Ticker_Yahoo", "Ticker_B3", "Date", "Open", "High", "Low", "Close",
@@ -201,6 +204,16 @@ class MarketPrices:
             plan.note = f"universo vazio ({n_files} arquivos CDA/FCA locais): rode cvm_cda e cvm_fca antes"
             return plan
 
+        min_cov = float(cfg.get("min_coverage", 0.95))
+        staleness = int(cfg.get("active_max_staleness_days", 15))
+        overrides = PROJECT_DIR / cfg.get("ticker_cnpj_overrides", "config/ticker_cnpj.csv")
+
+        def finalize(inner: Context) -> None:
+            self._finalize(inner, symbols, tickers, benchmarks, eff, min_cov, staleness, overrides)
+
+        # Roda mesmo sem downloads: o conjunto de ativos depende da data de hoje.
+        plan.finalize = finalize
+
         overlap = int(cfg.get("overlap_days", 5))
         requests_by_range: dict[tuple[date, date], list[str]] = {}
         for symbol in symbols:
@@ -217,12 +230,6 @@ class MarketPrices:
                     Task(f"buscar {len(chunk)} símbolos [{lo}..{hi}]",
                          self._runner(chunk, lo, hi), "novo ou incremental")
                 )
-        min_cov = float(cfg.get("min_coverage", 0.95))
-
-        def finalize(inner: Context) -> None:
-            self._finalize(inner, symbols, tickers, benchmarks, eff, min_cov)
-
-        plan.finalize = finalize
         return plan
 
     @staticmethod
@@ -261,17 +268,20 @@ class MarketPrices:
 
         return run
 
-    def _finalize(self, ctx: Context, symbols: list[str], tickers: list[str],
-                  benchmarks: list[str], eff, min_cov: float) -> None:
+    def _finalize(self, ctx: Context, symbols: list[str], tickers: list[str], benchmarks: list[str],
+                  eff, min_cov: float, staleness: int, overrides: Path) -> None:
         prices_dir = ctx.raw_dir / "yahoo" / "prices"
+        cutoff = (eff.end - timedelta(days=staleness)).isoformat()
         coverage, long_rows = {}, []
         for symbol in symbols:
             rows = read_prices(prices_dir / f"{safe_filename(symbol)}.csv")
             if rows:
                 days = sorted(rows)
-                coverage[symbol] = {"status": "downloaded", "row_count": len(rows),
+                active = days[-1] >= cutoff
+                coverage[symbol] = {"status": "active" if active else "stale", "row_count": len(rows),
                                     "first_date": days[0], "last_date": days[-1]}
-                long_rows += list(rows.values())
+                if active:
+                    long_rows += list(rows.values())
             else:
                 coverage[symbol] = {"status": "missing", "row_count": 0,
                                     "first_date": None, "last_date": None}
@@ -284,7 +294,6 @@ class MarketPrices:
             writer.writerows(long_rows)
         long_part.replace(out / "prices_daily_long.csv")
 
-        missing = [s for s, c in coverage.items() if c["status"] == "missing"]
         universe_part = out / "universe.csv.part"
         with universe_part.open("w", encoding="utf-8", newline="") as handle:
             writer = csv.DictWriter(
@@ -295,12 +304,33 @@ class MarketPrices:
                                  **coverage[symbol]})
         universe_part.replace(out / "universe.csv")
 
+        # Papéis ativos (sem benchmarks) ligados à companhia: base do filtro do IPE.
+        active = [t for t in tickers if coverage[f"{t}.SA"]["status"] == "active"]
+        issuers = resolve_issuers(active, fca_ticker_map(ctx.raw_dir), load_overrides(overrides))
+        write_active(ctx.raw_dir, [
+            {"ticker_b3": t, "ticker_yahoo": f"{t}.SA",
+             "cnpj": issuers[t].cnpj if t in issuers else "",
+             "company_name": issuers[t].name if t in issuers else "",
+             "cnpj_source": issuers[t].source if t in issuers else "sem_cnpj",
+             "first_date": coverage[f"{t}.SA"]["first_date"], "last_date": coverage[f"{t}.SA"]["last_date"]}
+            for t in active])
+
+        # Cobertura = fatia do valor da carteira mais recente dos fundos (CDA) com preço ativo.
+        latest_cda = max((ctx.raw_dir / "cvm" / "cda").glob("cda_fi_[0-9][0-9][0-9][0-9][0-9][0-9].zip"),
+                         default=None)
+        holdings = cda_issuers(ctx, latest_cda) if latest_cda else {}
+        total_value = sum(holdings.values())
+        active_set = set(active)
+        value_ratio = (sum(v for t, v in holdings.items() if t in active_set) / total_value
+                       if total_value else None)
+        uncovered = sorted(((v, t) for t, v in holdings.items() if t not in active_set), reverse=True)
+
         try:
             import yfinance as yf
             version = yf.__version__
         except ImportError:  # pragma: no cover
             version = None
-        ratio = (len(symbols) - len(missing)) / len(symbols)
+        counts = {k: sum(c["status"] == k for c in coverage.values()) for k in ("active", "stale", "missing")}
         metadata = {
             "source": "Yahoo Finance via yfinance (não oficial; não é a B3)",
             "library_version": version,
@@ -308,15 +338,25 @@ class MarketPrices:
             "period_effective": [eff.start.isoformat(), eff.end.isoformat()],
             "interval": "1d", "auto_adjust": False, "actions": True, "repair": False,
             "price_convention": "Close bruto; Adj Close, Dividends e Stock Splits em colunas separadas",
+            "universe_policy": (f"somente papéis ativos: último pregão em até {staleness} dias de "
+                                f"{eff.end.isoformat()}; deslistados ficam fora (viés de sobrevivência)"),
             "requested_symbol_count": len(symbols),
-            "symbols_with_data": len(symbols) - len(missing),
-            "coverage_ratio": round(ratio, 4),
-            "missing_symbols": missing,
+            "active_symbols": counts["active"],
+            "stale_symbols": counts["stale"],
+            "missing_symbols_count": counts["missing"],
+            "active_without_cnpj": sorted(t for t in active if t not in issuers),
+            "coverage_basis": latest_cda.name if latest_cda else None,
+            "coverage_ratio": round(value_ratio, 4) if value_ratio is not None else None,
+            "uncovered_holdings_top": [{"ticker": t, "share": round(v / total_value, 5)} for v, t in uncovered[:20]],
+            "stale": sorted(s for s, c in coverage.items() if c["status"] == "stale"),
+            "missing": sorted(s for s, c in coverage.items() if c["status"] == "missing"),
             "benchmarks": benchmarks,
         }
         (out / "collection_metadata.json").write_text(
             json.dumps(metadata, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        if ratio < min_cov:
+        if value_ratio is None:
+            raise RuntimeError("Sem CDA mensal local para medir a cobertura: rode cvm_cda antes")
+        if value_ratio < min_cov:
             raise RuntimeError(
-                f"Cobertura Yahoo {ratio:.1%} abaixo do mínimo {min_cov:.0%}; "
-                f"{len(missing)} símbolos sem dados (ver collection_metadata.json)")
+                f"Cobertura Yahoo {value_ratio:.1%} do valor da carteira {latest_cda.name} abaixo do mínimo "
+                f"{min_cov:.0%} (ver collection_metadata.json)")

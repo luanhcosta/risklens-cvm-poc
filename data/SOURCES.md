@@ -4,7 +4,7 @@ Fundação atualizada para a carga histórica completa do projeto real. Os arqui
 
 ## Cobertura-alvo completa
 
-| Fonte | Conjunto | Cobertura local | Uso na POC |
+| Fonte | Conjunto | Cobertura local | Uso no projeto |
 |---|---|---:|---|
 | CVM | IPE - documentos periódicos e eventuais | todos os ZIPs desde 2003 + conteúdo dos links | Detectar fatos relevantes, comunicados e recuperar evidências |
 | CVM | DFP - demonstrações financeiras padronizadas | todos os ZIPs desde 2010 | Receita, lucro, caixa, dívida e demais contas anuais |
@@ -18,6 +18,26 @@ Fundação atualizada para a carga histórica completa do projeto real. Os arqui
 | Yahoo Finance | OHLCV, fechamento ajustado, dividendos e desdobramentos | todo o intervalo disponível no período pedido para tickers de CDA + FCA | Complemento para estudo de eventos e calibração |
 
 Os dicionários de dados oficiais acompanham os conjuntos sempre que publicados no catálogo.
+
+## Universo operacional: somente papéis ativos
+
+O universo operacional considera apenas papéis **ativos**: com último pregão no Yahoo em até `active_max_staleness_days` (padrão 15) dias corridos da data final do sync. A decisão vem da cobertura medida em 28/11/2026:
+
+- O universo bruto (todos os códigos do CDA desde 2005 + FCA) tem 1.168 tickers; o Yahoo só tem histórico de 416, todos ainda negociados. Deslistados, incorporados e códigos trocados (ex.: `ELET3`, `BRFS3`, `NTCO3`, `JBSS3`) não existem lá.
+- Na carteira CDA mais recente (2026-10), os papéis ativos cobrem 99,8% do valor investido em ações pelos fundos.
+
+"Ativo" é evidência de mercado, não cadastro: o FCA e o cadastro da CVM ainda listam códigos extintos e não listam alguns vigentes (ex.: `CSNA3`, `KLBN4`, `MBRF3`).
+
+**Consequência — viés de sobrevivência.** Estudos de eventos, backtests e avaliações temporais olham só para as empresas que sobreviveram até hoje. Em 2023–2025, 11% a 17% do valor das carteiras estava em papéis hoje fora do universo. Isso deve constar nas premissas de qualquer resultado histórico. Para cobrir deslistados, a fonte é o COTAHIST da B3 (ver abaixo).
+
+Saídas do sync de `market_prices`:
+
+- `data/raw/yahoo/universe.csv`: todo o universo pedido, com `status` = `active` | `stale` | `missing`.
+- `data/raw/yahoo/active_securities.csv`: papéis ativos com o CNPJ da companhia emissora. A ligação ticker → CNPJ segue esta ordem: `config/ticker_cnpj.csv` (correspondências conferidas no cadastro da CVM para códigos ausentes no FCA) > código exato no FCA > raiz de 4 letras com um único CNPJ no FCA. Papéis sem CNPJ aparecem em `active_without_cnpj` no metadata.
+- `data/raw/yahoo/prices_daily_long.csv`: só papéis ativos (os arquivos por símbolo em `prices/` são preservados).
+- `collection_metadata.json`: `coverage_ratio` é a fração do valor da carteira CDA mais recente coberta por papéis ativos; o sync falha abaixo de `min_coverage` (0,95). Também lista os maiores papéis da carteira sem cobertura.
+
+O download dos documentos IPE usa a mesma lista (`--active-only`): só companhias com papel ativo, com todo o histórico delas. Os ZIPs de metadados do IPE continuam completos.
 
 ## B3 - ação manual necessária
 
@@ -42,7 +62,7 @@ O conteúdo dos documentos apontados pelo IPE é coletado separadamente por `scr
 
 ## Yahoo Finance - fonte operacional complementar
 
-O histórico de mercado complementar é coletado pelo pacote `yfinance`. O universo padrão combina todos os códigos de negociação encontrados nos históricos do CDA e do FCA, além do Ibovespa (`^BVSP`). A coleta usa preços não ajustados e mantém `Adj Close`, dividendos e desdobramentos em colunas separadas. O reparo estatístico opcional do `yfinance` fica desativado para preservar o dado recebido da fonte.
+O histórico de mercado complementar é coletado pelo pacote `yfinance`. O universo consultado combina todos os códigos de negociação encontrados nos históricos do CDA e do FCA, além do Ibovespa (`^BVSP`); dele, só os papéis ativos seguem para as análises (ver [premissa de escopo](#premissa-de-escopo-somente-papéis-ativos)). A coleta usa preços não ajustados e mantém `Adj Close`, dividendos e desdobramentos em colunas separadas. O reparo estatístico opcional do `yfinance` fica desativado para preservar o dado recebido da fonte.
 
 Arquivos gerados:
 
@@ -104,7 +124,7 @@ Comportamento:
 - Os ZIPs `HIST/` do CDA ficam em `data/raw/cvm/cda/hist/`, para não colidir com `cda_fi_AAAAMM.zip`.
 - Cadastros (snapshots) ignoram o período; a versão anterior é preservada em `data/raw/_versions/`.
 - BCB: consultas em janelas de até 9 anos (a API recusa mais de 10 em séries diárias); janela sem dados (HTTP 404 "Value(s) not found") é tratada como vazia; a data final é `today`. Execuções seguintes buscam só o trecho ainda não coberto.
-- Preços (`market_prices`): universo = união dos emissores encontrados nos CDAs e nos FCAs locais; recoleta a cauda (`overlap_days`) e faz upsert por data. Falha se a cobertura ficar abaixo de `min_coverage`. Depende de CDA/FCA já baixados.
+- Preços (`market_prices`): universo = união dos emissores encontrados nos CDAs e nos FCAs locais; recoleta a cauda (`overlap_days`) e faz upsert por data. Classifica cada papel como ativo/inativo e regera `active_securities.csv` a cada execução, mesmo sem downloads novos. Falha se os ativos cobrirem menos que `min_coverage` do valor da carteira CDA mais recente. Depende de CDA/FCA já baixados.
 - Planos acima de `confirm_over_gb` pedem `--yes`. `--start 2000` completo estima ~4,3 GB.
 - O manifest (`data/manifest.db`, não versionado) registra origem, assinatura, SHA-256 e data de cada arquivo; `data/SHA256SUMS` é regenerado ao final.
 
@@ -115,9 +135,11 @@ O atalho `./scripts/download_data.sh` executa o mesmo motor incremental com `--s
 O sync de `cvm_ipe` baixa os metadados anuais. Depois dele, os arquivos efetivamente apontados por `Link_Download` podem ser materializados com:
 
 ```bash
-.venv/bin/python scripts/download_ipe_documents.py --dry-run
-.venv/bin/python scripts/download_ipe_documents.py --workers 4
+.venv/bin/python scripts/download_ipe_documents.py --active-only --dry-run
+.venv/bin/python scripts/download_ipe_documents.py --active-only --workers 4
 ```
+
+`--active-only` restringe às companhias de `data/raw/yahoo/active_securities.csv` (gerado pelo sync de `market_prices`, que precisa rodar antes). `--exclude-category "<Categoria>"` (repetível) descarta categorias inteiras, por exemplo `"Valores Mobiliários negociados e detidos (art. 11 da Instr. CVM nº 358)"`. Sem os filtros, o script baixa todo o IPE (~751 mil documentos).
 
 Essa segunda etapa indexa os protocolos em `data/raw/cvm/ipe/documents_manifest.sqlite`, retoma transferências interrompidas e registra caminho, tipo, tamanho e SHA-256. Ela fica separada do plano principal porque o inventário histórico tem centenas de milhares de documentos e volume final dependente dos tipos retornados pela CVM.
 

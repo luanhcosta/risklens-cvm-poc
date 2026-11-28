@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 import sqlite3
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -28,6 +29,10 @@ from pathlib import Path
 
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
+if str(PROJECT_DIR) not in sys.path:
+    sys.path.insert(0, str(PROJECT_DIR))
+
+from ingest.universe import active_cnpjs, normalize_cnpj  # noqa: E402
 DEFAULT_IPE_DIR = PROJECT_DIR / "data" / "raw" / "cvm" / "ipe"
 USER_AGENT = "RiskLens-CVM/1.0 (+public-data-research; contact via repository)"
 
@@ -59,6 +64,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--refresh", action="store_true")
     parser.add_argument("--max-documents", type=int, help="Somente para teste controlado; omitido significa todos.")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--active-only", action="store_true",
+        help="Só companhias com papel ativo (data/raw/yahoo/active_securities.csv, gerado pelo sync de preços).")
+    parser.add_argument(
+        "--exclude-category", action="append", default=[], metavar="CATEGORIA",
+        help="Ignora documentos desta Categoria do IPE (texto exato). Repetível.")
     return parser.parse_args()
 
 
@@ -232,14 +243,23 @@ def download_document(document: PendingDocument, output_dir: Path, retries: int)
     return DocumentResult(document.url, "failed", error=str(last_error))
 
 
-def pending_documents(connection: sqlite3.Connection, refresh: bool, limit: int | None) -> list[PendingDocument]:
+def pending_documents(connection: sqlite3.Connection, refresh: bool, limit: int | None,
+                      cnpjs: set[str] | None = None,
+                      exclude_categories: frozenset[str] = frozenset()) -> list[PendingDocument]:
+    """Pendentes em ordem de entrega. `cnpjs` (só dígitos) restringe às companhias informadas."""
     where = "1 = 1" if refresh else "status != 'downloaded'"
-    query = f"SELECT url, protocol, version, delivery_date FROM documents WHERE {where} ORDER BY delivery_date, url"
-    parameters: tuple[int, ...] = ()
-    if limit is not None:
-        query += " LIMIT ?"
-        parameters = (limit,)
-    return [PendingDocument(*row) for row in connection.execute(query, parameters)]
+    query = (f"SELECT url, protocol, version, delivery_date, company_cnpj, category "
+             f"FROM documents WHERE {where} ORDER BY delivery_date, url")
+    out: list[PendingDocument] = []
+    for url, protocol, version, delivery_date, cnpj, category in connection.execute(query):
+        if cnpjs is not None and normalize_cnpj(cnpj) not in cnpjs:
+            continue
+        if (category or "") in exclude_categories:
+            continue
+        out.append(PendingDocument(url, protocol, version, delivery_date))
+        if limit is not None and len(out) >= limit:
+            break
+    return out
 
 
 def persist_result(connection: sqlite3.Connection, result: DocumentResult) -> None:
@@ -272,9 +292,15 @@ def main() -> int:
     connection = connect(database)
     rows_seen = discover_documents(connection, args.ipe_dir)
     total_unique = connection.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
-    pending = pending_documents(connection, args.refresh, args.max_documents)
+    cnpjs = active_cnpjs(PROJECT_DIR / "data" / "raw") if args.active_only else None
+    pending = pending_documents(connection, args.refresh, args.max_documents, cnpjs,
+                                frozenset(args.exclude_category))
     print(f"Linhas IPE lidas: {rows_seen:,}")
     print(f"Documentos únicos: {total_unique:,}")
+    if cnpjs is not None:
+        print(f"Filtro: {len(cnpjs)} companhias com papel ativo")
+    if args.exclude_category:
+        print(f"Categorias excluídas: {', '.join(args.exclude_category)}")
     print(f"Documentos nesta execução: {len(pending):,}")
     if args.dry_run:
         for item in pending:

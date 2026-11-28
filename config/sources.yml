@@ -33,4 +33,8 @@ sources:
     benchmarks: ["^BVSP"]
     overlap_days: 5    # recoleta a cauda: proventos/desdobramentos reescrevem o histórico
     batch_size: 10
-    min_coverage: 0.95 # abaixo disso o sync falha
+    # Só papéis ATIVOS (premissa da POC; ver data/SOURCES.md): último pregão em até N dias do fim.
+    active_max_staleness_days: 15
+    # Fatia do valor da carteira CDA mais recente coberta por papéis ativos; abaixo disso o sync falha.
+    min_coverage: 0.95
+    ticker_cnpj_overrides: config/ticker_cnpj.csv  # ticker -> CNPJ para códigos ausentes no FCA
