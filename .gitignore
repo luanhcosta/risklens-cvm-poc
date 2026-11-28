@@ -1,0 +1,11 @@
+data/raw/
+tmp/
+*.part
+.venv/
+outputs/
+__pycache__/
+*.py[cod]
+*.inspect.ndjson
+.DS_Store
+.env
+.env.*
