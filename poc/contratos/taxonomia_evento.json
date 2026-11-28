@@ -1,0 +1,37 @@
+{
+  "taxonomia": "cvm44_art2",
+  "versao": "1.0",
+  "fonte": "Resolução CVM nº 44/2021, art. 2º, parágrafo único (exemplos de ato ou fato potencialmente relevante), com as alterações das Resoluções CVM nº 60/21 e 216/24. Texto extraído do PDF oficial em 28/11/2026.",
+  "aviso": "A lista da CVM é exemplificativa ('dentre outros') e legal: define deveres de divulgação, não ranqueia impacto em preço. A CVM abriu consulta pública em 2025 (CP 01/2025) propondo reorganizar a norma; não foi verificado se virou regra. Os campos 'codigo' e 'glosa' foram criados pelo projeto; 'texto_cvm' é literal.",
+  "regras_de_uso": [
+    "Classifique o EVENTO que o documento reporta, não as consequências que você infere dele.",
+    "Escolha de 1 a 3 códigos; o primeiro é o principal.",
+    "Se nenhum item descrever o evento, use 'outro'. Não force um encaixe; a frequência de 'outro' é uma métrica para avaliar a taxonomia.",
+    "A classe não diz se o evento é bom ou ruim, nem sua severidade."
+  ],
+  "classes": [
+    {"codigo": "transferencia_controle_contrato", "inciso": "I", "texto_cvm": "assinatura de acordo ou contrato de transferência do controle acionário da companhia, ainda que sob condição suspensiva ou resolutiva", "glosa": "Assinatura de acordo ou contrato para transferir o controle da empresa, mesmo sujeito a condição."},
+    {"codigo": "mudanca_controle", "inciso": "II", "texto_cvm": "mudança no controle da companhia, inclusive por meio de celebração, alteração ou rescisão de acordo de acionistas", "glosa": "O controle da empresa mudou de mãos (inclui mudança via acordo de acionistas)."},
+    {"codigo": "acordo_acionistas", "inciso": "III", "texto_cvm": "celebração, alteração ou rescisão de acordo de acionistas em que a companhia seja parte ou interveniente, ou que tenha sido averbado no livro próprio da companhia", "glosa": "Acordo de acionistas assinado, alterado ou rescindido."},
+    {"codigo": "ingresso_saida_socio", "inciso": "IV", "texto_cvm": "ingresso ou saída de sócio que mantenha, com a companhia, contrato ou colaboração operacional, financeira, tecnológica ou administrativa", "glosa": "Entrada ou saída de sócio que tem relação operacional, financeira, tecnológica ou administrativa com a empresa."},
+    {"codigo": "autorizacao_negociacao_valores", "inciso": "V", "texto_cvm": "autorização para negociação dos valores mobiliários de emissão da companhia em qualquer mercado, nacional ou estrangeiro", "glosa": "Autorização para negociar ações ou outros valores da empresa em algum mercado (inclui ofertas e listagens)."},
+    {"codigo": "cancelamento_registro", "inciso": "VI", "texto_cvm": "decisão de promover o cancelamento de registro da companhia aberta", "glosa": "Decisão de deixar de ser companhia aberta (inclui OPA para cancelamento de registro)."},
+    {"codigo": "reorganizacao_societaria", "inciso": "VII", "texto_cvm": "incorporação, fusão ou cisão envolvendo a companhia ou empresas ligadas", "glosa": "Incorporação, fusão ou cisão (inclui incorporação de ações e etapas como aprovação do CADE)."},
+    {"codigo": "transformacao_ou_dissolucao", "inciso": "VIII", "texto_cvm": "transformação ou dissolução da companhia", "glosa": "Mudança do tipo societário ou dissolução da empresa."},
+    {"codigo": "mudanca_composicao_patrimonio", "inciso": "IX", "texto_cvm": "mudança na composição do patrimônio da companhia", "glosa": "O patrimônio mudou: compra ou venda de ativos relevantes, desinvestimento, baixa ou redução de valor de ativos (impairment)."},
+    {"codigo": "mudanca_criterios_contabeis", "inciso": "X", "texto_cvm": "mudança de critérios contábeis", "glosa": "Mudança na forma de contabilizar (políticas, estimativas, reapresentação)."},
+    {"codigo": "renegociacao_dividas", "inciso": "XI", "texto_cvm": "renegociação de dívidas", "glosa": "Dívidas renegociadas, repactuadas ou transacionadas (inclui acordos com credores e com o fisco)."},
+    {"codigo": "plano_opcao_acoes", "inciso": "XII", "texto_cvm": "aprovação de plano de outorga de opção de compra de ações", "glosa": "Aprovação de plano de remuneração com opções de compra de ações."},
+    {"codigo": "alteracao_direitos_valores", "inciso": "XIII", "texto_cvm": "alteração nos direitos e vantagens dos valores mobiliários emitidos pela companhia", "glosa": "Mudança nos direitos das ações ou de outros valores mobiliários emitidos."},
+    {"codigo": "desdobramento_grupamento_bonificacao", "inciso": "XIV", "texto_cvm": "desdobramento ou grupamento de ações ou atribuição de bonificação", "glosa": "Desdobramento, grupamento ou bonificação de ações."},
+    {"codigo": "recompra_ou_alienacao_acoes_proprias", "inciso": "XV", "texto_cvm": "aquisição de valores mobiliários de emissão da companhia para permanência em tesouraria ou cancelamento, e alienação de valores mobiliários assim adquiridos", "glosa": "Recompra de ações próprias (tesouraria ou cancelamento) ou venda das ações recompradas."},
+    {"codigo": "resultado_ou_proventos", "inciso": "XVI", "texto_cvm": "lucro ou prejuízo da companhia e a atribuição de proventos em dinheiro", "glosa": "Lucro ou prejuízo divulgado, e dividendos ou juros sobre capital próprio."},
+    {"codigo": "celebracao_ou_extincao_contrato", "inciso": "XVII", "texto_cvm": "celebração ou extinção de contrato, ou o insucesso na sua realização, quando a expectativa de concretização for de conhecimento público", "glosa": "Contrato relevante assinado, encerrado ou que não se concretizou, quando o mercado já esperava por ele."},
+    {"codigo": "projeto_aprovacao_alteracao_atraso", "inciso": "XVIII", "texto_cvm": "aprovação, alteração ou desistência de projeto ou atraso em sua implantação", "glosa": "Projeto aprovado, alterado, abandonado ou atrasado."},
+    {"codigo": "paralisacao_ou_retomada_operacao", "inciso": "XIX", "texto_cvm": "início, retomada ou paralisação da fabricação ou comercialização de produto ou da prestação de serviço", "glosa": "Produção, venda ou serviço que começou, voltou ou foi paralisado. Use só quando o documento diz que a atividade parou, começou ou voltou."},
+    {"codigo": "tecnologia_ou_recursos", "inciso": "XX", "texto_cvm": "descoberta, mudança ou desenvolvimento de tecnologia ou de recursos da companhia", "glosa": "Descoberta ou mudança em tecnologia ou em recursos da empresa (ex.: reservas, jazidas, patentes)."},
+    {"codigo": "modificacao_projecoes", "inciso": "XXI", "texto_cvm": "modificação de projeções divulgadas pela companhia", "glosa": "Revisão de projeções ou guidance já divulgados."},
+    {"codigo": "recuperacao_judicial_falencia_litigio", "inciso": "XXII", "texto_cvm": "pedido de recuperação judicial ou extrajudicial, requerimento de falência ou propositura de ação judicial, de procedimento administrativo ou arbitral que possa vir a afetar a situação econômico-financeira da companhia", "glosa": "Recuperação judicial ou extrajudicial, falência, ou ação judicial, administrativa ou arbitral relevante."},
+    {"codigo": "outro", "inciso": null, "texto_cvm": null, "glosa": "Nenhum dos itens acima descreve o evento (ex.: sinistro ou acidente que não paralisa a operação, rebaixamento de rating, mudança de diretoria, convocação de assembleia)."}
+  ]
+}
