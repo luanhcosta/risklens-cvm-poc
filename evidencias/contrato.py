@@ -69,6 +69,13 @@ def erros_semanticos(saida: dict, *, usar_papeis: bool = True) -> list[str]:
             erros.append(f"{sid}: offsets sobrepostos ou fora de ordem")
         ultimo_fim_por_pagina[ev["pagina"]] = ev["char_fim"]
 
+        if "tabela_layout" in ev:
+            if ev.get("tipo_segmento") != "tabela":
+                erros.append(f"{sid}: tabela_layout só é permitido em tipo_segmento = tabela")
+            elif not set(ev["trecho"].split()) <= set(ev["tabela_layout"].split()):
+                faltam = sorted(set(ev["trecho"].split()) - set(ev["tabela_layout"].split()))[:5]
+                erros.append(f"{sid}: tabela_layout não contém todas as células do trecho (faltam {faltam})")
+
         for valor in ev["valores"]:
             if valor["qualificador"] == "faixa" and valor["numero_max"] < valor["numero"]:
                 erros.append(f"{sid}: faixa com numero_max < numero")

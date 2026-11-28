@@ -49,6 +49,26 @@ def extrair_paginas(pdf: Path, timeout: int = 120) -> list[list[str]]:
     return [normalizar_linhas(p) for p in paginas]
 
 
+def extrair_layout(pdf: Path, timeout: int = 120) -> list[str]:
+    """Texto de cada página com `pdftotext -layout` (colunas preservadas por espaços). Só serve para ler
+    tabelas: os offsets do contrato continuam sendo os do texto normalizado de `extrair_paginas`."""
+    try:
+        proc = subprocess.run(
+            ["pdftotext", "-layout", str(pdf), "-"], capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=timeout,
+        )
+    except FileNotFoundError as exc:
+        raise ExtracaoErro("pdftotext (poppler) não está instalado") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise ExtracaoErro(f"pdftotext -layout excedeu {timeout}s") from exc
+    if proc.returncode != 0:
+        raise ExtracaoErro(f"pdftotext -layout falhou (código {proc.returncode}): {proc.stderr.strip()[:200]}")
+    paginas = proc.stdout.split("\f")
+    if paginas and not paginas[-1].strip():
+        paginas.pop()
+    return paginas
+
+
 def total_caracteres(paginas: list[list[str]]) -> int:
     return sum(len(texto_pagina(p)) for p in paginas)
 

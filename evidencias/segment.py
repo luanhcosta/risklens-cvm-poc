@@ -1,23 +1,36 @@
-"""Segmentação do corpo de cada página em português: sentenças e tabelas.
+"""Segmentação do corpo de cada página: sentenças e tabelas, só em português.
 
-Opera sobre as linhas normalizadas (ver extract.py); não depende de PDF.
-Ids estáveis: `p{pagina}.s{n}` (n conta sentenças e tabelas na ordem em que aparecem na página).
+Opera sobre as linhas normalizadas (ver extract.py); o texto do `-layout` é opcional e só serve às tabelas.
+Ids estáveis: `p{pagina}.s{n}` (n conta TODAS as sentenças e tabelas do corpo da página, na ordem em que
+aparecem, inclusive as descartadas por idioma: o id não depende do classificador de idioma).
 Offsets são no texto normalizado da página (code points, base 0, `char_fim` exclusivo) e sempre
 conferidos: texto_pagina[char_inicio:char_fim] == trecho.
 
 Cabeçalho: a linha-título ("Fato Relevante", "Comunicado ao Mercado"...) é detectada sem distinguir
 maiúsculas, nas primeiras linhas da página, ignorando símbolos soltos no início; tudo até ela, mais os
 subtítulos que a seguem (caixa alta ou linhas curtas sem pontuação final, como "Março | 2025"), fica de fora.
+Rodapé: a linha "Cidade, data" (aceita "São Paulo/SP," e "Brasília (DF),") e tudo depois.
 
-Tabelas (ex.: guidance): um bloco de linhas curtas com muitos números vira UM segmento (`tipo = "tabela"`),
-em vez de ser colado à sentença vizinha.
+Idioma: por SENTENÇA (não por página), pois há páginas com parágrafos em português e inglês intercalados.
+Sentença em inglês é descartada; mista (layout em duas colunas) é mantida e marcada (`idioma = "misto"`).
+
+Fronteira de sentença: ponto/!/? (mais aspas ou parênteses de fechamento) + espaço + maiúscula (com aspas ou
+parêntese de abertura opcionais), exceto abreviações, siglas e iniciais; numeração de lista (1., 2., i., ii.)
+abre a sentença seguinte em vez de fechar a anterior.
+
+Tabelas (ex.: guidance, cronograma de pagamentos) viram UM segmento (`tipo = "tabela"`):
+- com o texto do `pdftotext -layout`: regiões de linhas alinhadas em colunas são mapeadas para as linhas do
+  texto normalizado (por igualdade das células) e o segmento ganha `layout` (texto com colunas preservadas);
+- sem layout (ou região não mapeada): heurística sobre as linhas normalizadas (linhas curtas e numéricas).
 
 Limites conhecidos:
 - números de tabela SEM moeda/unidade junto ao número ("34,0", "4.100,0") não viram `valores`, mesmo quando
   o título da tabela traz a unidade ("(R$ Milhões)"): inferir unidade pelo título arrisca errar a escala;
-- a detecção de tabela é heurística (linhas curtas e numéricas) e não reconstrói linhas/colunas: o `trecho`
-  da tabela é o texto das células em ordem de leitura do `pdftotext`;
-- sem linha-título reconhecida, o corpo é a página inteira (pode incluir cabeçalho).
+- o `trecho` da tabela é o texto das células em ordem de leitura do `pdftotext` (pode vir embaralhado);
+  a leitura confiável é o `layout`, que só existe para regiões que o `-layout` alinhou em colunas;
+- layout em duas colunas lado a lado (PT | EN) sai intercalado linha a linha: essas sentenças ficam "mistas";
+- sem linha-título reconhecida, o corpo é a página inteira (pode incluir cabeçalho);
+- assinatura, contatos e avisos legais ao fim não são removidos aqui (o rotulador os descarta).
 """
 
 from __future__ import annotations
@@ -35,14 +48,16 @@ MIN_LINHAS_TABELA = 6
 MIN_FRACAO_NUMERICA = 0.3
 MAX_CARACTERES_TITULO_TABELA = 70
 _CELULA_NUMERICA = re.compile(r"^[(\-+–—]?\s*(R\$|US\$)?\s?[\d.]*\d(,\d+)?\s?(%|p\.p\.|milhões|bilhões|mil)?\)?$|^[-–—]$")
-RODAPE = re.compile(r"^[A-ZÀ-Ú][\wÀ-ú .'-]+,\s+\d{1,2}\s+de\s+[A-Za-zç]+\s+de\s+\d{4}\.?$")
-# Abreviações que terminam em ponto sem encerrar a sentença (minúsculas, sem o ponto final).
-# Além da lista, `_nao_e_fim_de_sentenca` usa regras estruturais (siglas com pontos, iniciais, numeração de lista).
-ABREVIACOES = frozenset({
-    "s.a", "s/a", "art", "arts", "nº", "cia", "ltda", "dr", "dra", "sr", "sra", "srs", "inc", "co", "ltd", "corp",
-    "av", "prof", "eng", "dep", "min", "gov", "pres", "dir", "cons", "cap", "ed", "vol", "ref", "obs", "tel", "fls",
-    "pág", "págs", "p", "cf", "vs", "aprox", "ex", "exmo", "exma",
+RODAPE = re.compile(r"^[A-ZÀ-Ú][\wÀ-ú .'/()-]+,\s+\d{1,2}\s+de\s+[A-Za-zç]+\s+de\s+\d{4}\.?$")
+# Abreviações que NUNCA encerram sentença (minúsculas, sem o ponto final).
+ABREVIACOES_FIXAS = frozenset({
+    "art", "arts", "nº", "dr", "dra", "sr", "sra", "srs", "prof", "eng", "dep", "min", "gov", "pres", "dir", "cons",
+    "cap", "ed", "vol", "ref", "obs", "tel", "fls", "pág", "págs", "p", "cf", "vs", "aprox", "ex", "exmo", "exma",
+    "mr", "mrs", "ms", "st", "av",
 })
+# Abreviações/siglas que PODEM encerrar sentença ("...nos termos da Lei das S.A. O pagamento..."): só não
+# cortam quando a palavra seguinte não abre sentença ("S.A. Brasil", "Ltda. Foo").
+ABREVIACOES_TERMINAVEIS = frozenset({"s.a", "s/a", "cia", "ltda", "inc", "co", "ltd", "corp"})
 # palavras que costumam abrir uma sentença: depois de uma LETRA SOZINHA + ponto, indicam fim de sentença
 # ("ações classe B. As ações...") e não inicial de nome ("S. Paulo").
 INICIOS_DE_SENTENCA = frozenset({
@@ -53,12 +68,23 @@ INICIOS_DE_SENTENCA = frozenset({
     "entretanto", "contudo", "todavia", "ressalta-se", "informamos", "adicionalmente",
 })
 _SIGLA_COM_PONTOS = re.compile(r"^(?:[^\W\d_]{1,2}\.)+[^\W\d_]{0,2}$")  # S.A | U.S | p.p (mas não "sec.gov")
-_MARCADOR_DE_LISTA = re.compile(r"^\d{1,2}$")
+_MARCADOR_DE_LISTA = re.compile(r"^(?:\d{1,2}|[ivxIVX]{1,4})$")  # 1. 2. | i. ii. iii. iv.
 _ABRE_FECHA = "([{“\"'‘"
 _FECHA = ")]}”\"'’"
-_FIM_DE_SENTENCA = re.compile(r"([.!?])\s+(?=[A-ZÀ-ÚÇ])")
-_STOP_PT = (" de ", " que ", " em ", " do ", " da ", " para ", " aos ")
-_STOP_EN = (" the ", " of ", " and ", " to ", " in ", " its ", " that ")
+_FIM_DE_SENTENCA = re.compile(r"([.!?])([”\")\]’']*)\s+(?=[“\"‘(]?[A-ZÀ-ÚÇ])")
+# idioma por sentença (palavras funcionais sem ambiguidade; "a", "as", "no" ficam de fora de propósito)
+_PALAVRAS_PT = frozenset("de que em do da dos das para aos com por pelo pela pelos pelas seu sua seus suas ao uma "
+                         "um não foi nos nas os o e ou se é são sobre entre já mais também ainda quando".split())
+_PALAVRAS_EN = frozenset("the of and to in its that for with is was has have his her their by this these pursuant "
+                         "hereby on at be from an are will would which it".split())
+MIN_PALAVRAS_IDIOMA = 3     # abaixo disso o idioma é indeterminado (herda o da sentença anterior)
+FRACAO_INGLES = 0.75        # >= : inglês; entre 1 - FRACAO_INGLES e FRACAO_INGLES: misto
+# --- regiões de tabela no texto do -layout ---
+MAX_CARACTERES_CELULA_LAYOUT = 45
+MIN_LINHAS_TABULARES = 2
+_SEPARADOR_DE_COLUNAS = re.compile(r"\s{3,}")
+MIN_COBERTURA_REGIAO = 0.8  # fração das células da região que a sequência de linhas mapeada precisa conter
+MIN_LINHAS_MAPEADAS = 4
 
 
 @dataclass(frozen=True)
@@ -70,16 +96,25 @@ class Segmento:
     trecho: str
     texto_pagina: str  # texto normalizado da página (base dos offsets)
     tipo: str = "sentenca"  # sentenca | tabela
+    idioma: str = "pt"      # pt | misto (sentença só em inglês é descartada)
+    layout: str | None = None  # só tabela: texto do pdftotext -layout com as colunas preservadas
 
     def conferido(self) -> bool:
         return self.texto_pagina[self.char_inicio:self.char_fim] == self.trecho
 
 
-def idioma(linhas: list[str]) -> str:
-    texto = " " + " ".join(linhas).lower() + " "
-    pt = sum(texto.count(w) for w in _STOP_PT)
-    en = sum(texto.count(w) for w in _STOP_EN)
-    return "pt" if pt >= en else "en"
+def idioma_do_texto(texto: str) -> str | None:
+    """'pt' | 'en' | 'misto', ou None se houver poucas palavras funcionais para decidir."""
+    palavras = re.findall(r"[\wÀ-ú’']+", texto.lower())
+    pt = sum(p in _PALAVRAS_PT for p in palavras)
+    en = sum(p in _PALAVRAS_EN for p in palavras)
+    total = pt + en
+    if total < MIN_PALAVRAS_IDIOMA:
+        return None
+    fracao_en = en / total
+    if fracao_en >= FRACAO_INGLES:
+        return "en"
+    return "pt" if fracao_en <= 1 - FRACAO_INGLES else "misto"
 
 
 def eh_titulo(linha: str) -> bool:
@@ -157,13 +192,15 @@ def _limpar(palavra: str) -> str:
 
 def _nao_e_fim_de_sentenca(palavra: str, seguinte: str) -> bool:
     """`palavra` é o último token antes do ponto (sem ele); `seguinte` é a palavra depois do ponto.
-    Regras estruturais: sigla com pontos (S.A., U.S.), inicial sozinha (S. Paulo), abreviação da lista."""
+    Abreviações fixas nunca encerram; siglas (S.A., U.S.), abreviações terminaveis (Ltda.) e iniciais soltas
+    (S. Paulo) só não encerram quando a palavra seguinte não abre sentença."""
     p = _limpar(palavra)
-    if p.lower() in ABREVIACOES or _SIGLA_COM_PONTOS.match(p):
+    baixa = p.lower()
+    if baixa in ABREVIACOES_FIXAS:
         return True
-    if len(p) == 1 and p.isalpha() and p.isupper():
-        return _limpar(seguinte).lower() not in INICIOS_DE_SENTENCA
-    return False
+    ambigua = (baixa in ABREVIACOES_TERMINAVEIS or bool(_SIGLA_COM_PONTOS.match(p))
+               or (len(p) == 1 and p.isalpha() and p.isupper()))
+    return ambigua and _limpar(seguinte).lower() not in INICIOS_DE_SENTENCA
 
 
 def cortes_de_sentenca(corpo: str) -> list[tuple[int, int]]:
@@ -175,11 +212,12 @@ def cortes_de_sentenca(corpo: str) -> list[tuple[int, int]]:
     for m in _FIM_DE_SENTENCA.finditer(corpo):
         if m.start() < inicio:
             continue  # o ponto já ficou para trás de um corte anterior
+        fim_corte = m.end(2)  # o corte inclui aspas/parênteses de fechamento
         trecho = corpo[inicio:m.start() + 1]
         palavras = trecho.split()
         palavra = palavras[-1].rstrip(".!?")
         seguinte = corpo[m.end():].split(" ", 1)[0]
-        if m.group(1) == "." and _MARCADOR_DE_LISTA.match(palavra):
+        if m.group(1) == "." and not m.group(2) and _MARCADOR_DE_LISTA.match(palavra):
             anterior = palavras[-2] if len(palavras) > 1 else None
             if anterior is None:
                 continue  # o marcador abre a sentença: continua junto do texto seguinte
@@ -188,32 +226,127 @@ def cortes_de_sentenca(corpo: str) -> list[tuple[int, int]]:
                 cortes.append((inicio, len(corpo[:fim_anterior].rstrip())))
                 inicio = fim_anterior
                 continue
-        if m.group(1) == "." and _nao_e_fim_de_sentenca(palavra, seguinte):
+        if m.group(1) == "." and not m.group(2) and _nao_e_fim_de_sentenca(palavra, seguinte):
             continue
-        cortes.append((inicio, m.start() + 1))
+        cortes.append((inicio, fim_corte))
         inicio = m.end()
     if inicio < len(corpo):
         cortes.append((inicio, len(corpo)))
     return cortes
 
 
-def _trechos_da_pagina(linhas: list[str], ini: int, fim: int) -> list[tuple[int, int, str]]:
-    """Divide o corpo em trechos consecutivos [a, b) de prosa ('sentenca') e tabelas ('tabela')."""
-    trechos, atual = [], ini
+def _celulas_layout(linha: str) -> list[str]:
+    return [" ".join(bloco.split()) for bloco in _SEPARADOR_DE_COLUNAS.split(linha.strip()) if bloco.strip()]
+
+
+def _linha_tabular_layout(linha: str) -> bool:
+    """Linha de dados de tabela no -layout: 3+ blocos separados por 3+ espaços, 2+ deles com dígitos."""
+    celulas = _celulas_layout(linha)
+    return len(celulas) >= 3 and sum(bool(re.search(r"\d", c)) for c in celulas) >= 2
+
+
+def _linha_de_prosa_layout(linha: str) -> bool:
+    texto = linha.strip()
+    if not texto:
+        return False
+    celulas = _celulas_layout(linha)
+    # prosa: célula comprida, ou linha solta que termina frase (inclui a última linha curta de um parágrafo)
+    return max(len(c) for c in celulas) > MAX_CARACTERES_CELULA_LAYOUT or (
+        len(celulas) == 1 and texto[-1] in ".!?" and len(texto) >= 8)
+
+
+def _texto_da_regiao(grupo: list[str]) -> str:
+    """Região do -layout sem linhas vazias nas pontas, sem recuo comum e com no máximo 1 linha vazia seguida."""
+    while grupo and not grupo[0].strip():
+        grupo = grupo[1:]
+    while grupo and not grupo[-1].strip():
+        grupo = grupo[:-1]
+    recuo = min((len(l) - len(l.lstrip()) for l in grupo if l.strip()), default=0)
+    saida: list[str] = []
+    for linha in grupo:
+        linha = linha[recuo:].rstrip()
+        if linha or (saida and saida[-1]):
+            saida.append(linha)
+    return "\n".join(saida)
+
+
+def regioes_de_tabela(texto_layout: str) -> list[str]:
+    """Regiões de tabela do texto `-layout` de uma página: sequências de linhas que não são prosa e que
+    contêm 2+ linhas de dados alinhadas em colunas (título e cabeçalho da tabela entram junto)."""
+    linhas = texto_layout.split("\n")
+    regioes, i = [], 0
+    while i < len(linhas):
+        if _linha_de_prosa_layout(linhas[i]):
+            i += 1
+            continue
+        j = i
+        while j < len(linhas) and not _linha_de_prosa_layout(linhas[j]):
+            j += 1
+        grupo = linhas[i:j]
+        if sum(_linha_tabular_layout(l) for l in grupo) >= MIN_LINHAS_TABULARES:
+            regioes.append(_texto_da_regiao(grupo))
+        i = j
+    return regioes
+
+
+def _mapear_regiao(linhas: list[str], ini: int, fim: int, regiao: str,
+                   ocupadas: list[tuple[int, int]]) -> tuple[int, int] | None:
+    """Acha, entre as linhas normalizadas do corpo, a sequência contígua cujas linhas são células da região
+    do layout. Devolve [a, b) ou None se nenhuma sequência cobrir o bastante da região."""
+    celulas = {c for l in regiao.split("\n") for c in _celulas_layout(l)}
+    if len(celulas) < MIN_LINHAS_MAPEADAS:
+        return None
+    marcadas = [" ".join(linhas[k].split()) in celulas for k in range(ini, fim)]
+    melhor, i = None, 0
+    while i < len(marcadas):
+        if not marcadas[i]:
+            i += 1
+            continue
+        j = i
+        while j < len(marcadas) and marcadas[j]:
+            j += 1
+        a, b = ini + i, ini + j
+        cobertura = len({" ".join(linhas[k].split()) for k in range(a, b)} & celulas) / len(celulas)
+        livre = all(b <= oa or a >= ob for oa, ob in ocupadas)
+        if b - a >= MIN_LINHAS_MAPEADAS and cobertura >= MIN_COBERTURA_REGIAO and livre:
+            if melhor is None or cobertura > melhor[0]:
+                melhor = (cobertura, a, b)
+        i = j
+    return (melhor[1], melhor[2]) if melhor else None
+
+
+def _trechos_da_pagina(linhas: list[str], ini: int, fim: int,
+                       texto_layout: str | None = None) -> list[tuple[int, int, str, str | None]]:
+    """Divide o corpo em trechos consecutivos [a, b) de prosa ('sentenca') e tabelas ('tabela', com o
+    texto de layout quando houver). Tabelas mapeadas pelo layout têm prioridade sobre a heurística."""
+    tabelas: list[tuple[int, int, str | None]] = []
+    ocupadas: list[tuple[int, int]] = []
+    if texto_layout:
+        for regiao in regioes_de_tabela(texto_layout):
+            achado = _mapear_regiao(linhas, ini, fim, regiao, ocupadas)
+            if achado:
+                tabelas.append((achado[0], achado[1], regiao))
+                ocupadas.append(achado)
     for a, b in blocos_tabulares(linhas, ini, fim):
+        if all(b <= oa or a >= ob for oa, ob in ocupadas):
+            tabelas.append((a, b, None))
+    trechos, atual = [], ini
+    for a, b, layout in sorted(tabelas):
         if a > atual:
-            trechos.append((atual, a, "sentenca"))
-        trechos.append((a, b, "tabela"))
+            trechos.append((atual, a, "sentenca", None))
+        trechos.append((a, b, "tabela", layout))
         atual = b
     if atual < fim:
-        trechos.append((atual, fim, "sentenca"))
+        trechos.append((atual, fim, "sentenca", None))
     return trechos
 
 
-def segmentar(paginas: list[list[str]], idioma_alvo: str = "pt") -> list[Segmento]:
+def segmentar(paginas: list[list[str]], idioma_alvo: str = "pt",
+              paginas_layout: list[str] | None = None) -> list[Segmento]:
+    """`paginas_layout[i]` é o texto `pdftotext -layout` da página i+1 (opcional)."""
     segmentos: list[Segmento] = []
     for numero, linhas in enumerate(paginas, 1):
-        if not linhas or idioma(linhas) != idioma_alvo:
+        if not linhas:
             continue
         texto = " ".join(linhas)
         inicios, pos = [], 0  # posição de cada linha no texto normalizado da página
@@ -221,14 +354,23 @@ def segmentar(paginas: list[list[str]], idioma_alvo: str = "pt") -> list[Segment
             inicios.append(pos)
             pos += len(linha) + 1
         ini, fim = limites_do_corpo(linhas)
+        layout_pagina = paginas_layout[numero - 1] if paginas_layout and numero <= len(paginas_layout) else None
         n = 0
-        for a, b, tipo in _trechos_da_pagina(linhas, ini, fim):
+        # idioma inicial (para sentenças/tabelas sem palavras suficientes): o da página, se for claro
+        da_pagina = idioma_do_texto(texto)
+        ultimo_idioma = da_pagina if da_pagina in ("pt", "en") else idioma_alvo
+        for a, b, tipo, layout in _trechos_da_pagina(linhas, ini, fim, layout_pagina):
             corpo = " ".join(linhas[a:b])
             base = inicios[a]
             cortes = [(0, len(corpo))] if tipo == "tabela" else cortes_de_sentenca(corpo)
             for ca, cb in cortes:
                 n += 1
-                seg = Segmento(f"p{numero}.s{n}", numero, base + ca, base + cb, corpo[ca:cb], texto, tipo)
+                lingua = idioma_do_texto(corpo[ca:cb]) or ultimo_idioma  # indeterminado: herda da anterior
+                ultimo_idioma = lingua if lingua != "misto" else ultimo_idioma
+                if lingua not in (idioma_alvo, "misto"):
+                    continue  # o id (n) já foi consumido: ele não depende do classificador de idioma
+                seg = Segmento(f"p{numero}.s{n}", numero, base + ca, base + cb, corpo[ca:cb], texto, tipo,
+                               "misto" if lingua == "misto" else idioma_alvo, layout)
                 assert seg.conferido(), f"offset inconsistente em {seg.segmento_id}"
                 segmentos.append(seg)
     return segmentos

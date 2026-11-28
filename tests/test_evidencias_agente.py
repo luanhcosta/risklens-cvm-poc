@@ -35,6 +35,10 @@ def paginas_fixture(nome: str) -> list[list[str]]:
     return json.loads((FIXTURES / f"{nome}_paginas.json").read_text(encoding="utf-8"))["paginas"]
 
 
+def layout_fixture(nome: str) -> list[str]:
+    return json.loads((FIXTURES / f"{nome}_layout.json").read_text(encoding="utf-8"))["paginas"]
+
+
 def exemplo(nome: str) -> dict:
     return json.loads((EXEMPLOS / f"evidencias_{nome}.json").read_text(encoding="utf-8"))
 
@@ -264,6 +268,79 @@ class SegmentTest(unittest.TestCase):
         self.assertIn("Jornal O Estado de S. Paulo", s1)
         self.assertTrue(s1.endswith("conforme alterada."))
 
+    # --- aspas, marcadores romanos, siglas que terminam frase, rodapé, idioma por sentença ---
+    def test_aspas_de_fechamento_e_abertura_nao_escondem_a_fronteira(self):
+        texto = ("A empresa avança, afirmou Celso Ferrer, CEO da GOL. “Agradecemos esse voto de confiança de que "
+                 "trata o fato.” Após a Assembleia Geral, os acionistas de que trata aprovaram.")
+        self.assertEqual(self.trechos(texto), [
+            "A empresa avança, afirmou Celso Ferrer, CEO da GOL.",
+            "“Agradecemos esse voto de confiança de que trata o fato.”",   # o corte inclui a aspa de fechamento
+            "Após a Assembleia Geral, os acionistas de que trata aprovaram."])
+
+    def test_citacao_embutida_nao_corta(self):
+        for texto in ("“Foi bom para a empresa de que trata o fato.” disse o diretor em nota.",
+                      "Segundo ele, “a operação foi concluída de que trata o fato”, afirmou."):
+            with self.subTest(texto=texto):
+                self.assertEqual(len(self.trechos(texto)), 1)
+
+    def test_marcadores_romanos_abrem_o_item(self):
+        texto = ("O plano prevê: i. Intenção de direcionar até R$ 1 milhão de que trata. ii. Investimento estimado "
+                 "de que trata o fato. iii. Destinação de recursos de que trata o plano.")
+        self.assertEqual(self.trechos(texto), [
+            "O plano prevê:", "i. Intenção de direcionar até R$ 1 milhão de que trata.",
+            "ii. Investimento estimado de que trata o fato.", "iii. Destinação de recursos de que trata o plano."])
+
+    def test_sigla_no_fim_da_frase_corta_se_a_proxima_palavra_abre_frase(self):
+        self.assertEqual(len(self.trechos("Nos termos da Lei das S.A. O pagamento do reembolso de que trata ocorrerá.")), 2)
+        self.assertEqual(len(self.trechos("A Lei das S.A. As ações de que trata o fato serão emitidas.")), 2)
+
+    def test_sigla_no_meio_do_nome_nao_corta(self):
+        for texto in ("O Banco do Brasil S.A. (BB) comunica de que trata o fato.",
+                      "A Oi S.A. – Em Recuperação Judicial de que trata o fato informou.",
+                      "A Marfrig S.A. Brasil de que trata o fato informou.",
+                      "Falou o Mr. Daobiao Chen de que trata o fato em nota."):
+            with self.subTest(texto=texto):
+                self.assertEqual(len(self.trechos(texto)), 1)
+
+    def test_rodape_com_barra_e_uf_fica_de_fora(self):
+        for dateline in ("São Paulo/SP, 15 de dezembro de 2025.", "Brasília (DF), 19 de fevereiro de 2025."):
+            with self.subTest(dateline=dateline):
+                pag = [["FATO RELEVANTE", "A companhia informa que o fato de que trata ocorreu em data recente.",
+                        dateline, "Fulano de Tal Diretor", "ri@empresa.com.br"]]
+                self.assertEqual([s.trecho for s in segment.segmentar(pag)],
+                                 ["A companhia informa que o fato de que trata ocorreu em data recente."])
+
+    def test_idioma_por_sentenca(self):
+        self.assertEqual(segment.idioma_do_texto("A companhia informa que o fato de que trata ocorreu em data recente."), "pt")
+        self.assertEqual(segment.idioma_do_texto("The company informs that the meeting of the shareholders will be held."), "en")
+        self.assertEqual(segment.idioma_do_texto("A Companhia agradece o Sr. Chen The Company would like to laud Mr. Chen "
+                                                 "pelo seu comprometimento for his dedication"), "misto")
+        self.assertIsNone(segment.idioma_do_texto("Meeting of 2027."))  # poucas palavras: indeterminado
+
+    def test_pagina_com_paragrafos_pt_e_en_mantem_o_portugues(self):
+        """CPFL: a página 1 tem PT e EN intercalados e o inglês domina a contagem; o filtro por página
+        descartava a página inteira (a carta de renúncia sumia)."""
+        segs = segment.segmentar(paginas_fixture("cpfl"))
+        texto = " ".join(s.trecho for s in segs)
+        self.assertIn("carta de renúncia do Sr. Daobiao Chen", texto)
+        self.assertIn("a eleição do Sr. Sun Peng como seu substituto", texto)
+        for en in ("pursuant to article 157", "hereby announces", "In view of the abovementioned"):
+            self.assertNotIn(en, texto)
+        self.assertFalse(any("Sr." == s.trecho[-3:] for s in segs))  # "Sr. Daobiao" não parte a sentença
+        p1 = [int(s.segmento_id.split(".s")[1]) for s in segs if s.pagina == 1]
+        self.assertEqual(p1, sorted(set(p1)))
+        self.assertGreater(max(p1), len(p1))  # as sentenças em inglês consumiram ids: o id não depende do idioma
+
+    def test_duas_colunas_intercaladas_ficam_mistas(self):
+        misto = [s for s in segment.segmentar(paginas_fixture("cpfl")) if s.idioma == "misto"]
+        self.assertEqual(len(misto), 1)
+        self.assertIn("A Companhia agradece o Sr. Daobiao Chen The Company would like to laud Mr.", misto[0].trecho)
+
+    def test_fragmento_sem_palavras_herda_o_idioma_da_sentenca_anterior(self):
+        pag = [["The company informs that the meeting of the shareholders will be held in its own time and that the "
+                "board approved it. Meeting of 2027."]]
+        self.assertEqual(segment.segmentar(pag), [])  # frase em inglês + fragmento curto (indeterminado): ambos fora
+
     # --- A6 etapa 1: cabeçalho (Tenda e Azul usam "Fato Relevante" em caixa mista) ---
     def test_tenda_cabecalho_nao_vaza_para_s1(self):
         segs = segment.segmentar(paginas_fixture("tenda"))
@@ -350,6 +427,82 @@ class SegmentTest(unittest.TestCase):
         for nome in ("cosan", "mrv", "azul"):
             with self.subTest(caso=nome):
                 self.assertTrue(all(s.tipo == "sentenca" for s in segment.segmentar(paginas_fixture(nome))))
+
+
+class LayoutTabelaTest(unittest.TestCase):
+    """Passo 0.5: tabelas lidas com o texto do `pdftotext -layout` (colunas alinhadas)."""
+
+    def segs(self, nome, layout=None, paginas=None):
+        return segment.segmentar(paginas or paginas_fixture(nome), paginas_layout=layout)
+
+    def tabelas(self, segs):
+        return [s for s in segs if s.tipo == "tabela"]
+
+    def test_regioes_de_tabela_do_layout(self):
+        self.assertEqual(len(segment.regioes_de_tabela(layout_fixture("tenda")[0])), 2)
+        self.assertEqual(len(segment.regioes_de_tabela(layout_fixture("tenda_p2")[0])), 1)  # blocos Anterior/Atual*: 1 tabela
+        self.assertEqual(len(segment.regioes_de_tabela(layout_fixture("bb")[0])), 1)
+        prosa = "A companhia informa que o fato de que trata ocorreu em data recente e relevante.\nSegunda linha de prosa."
+        self.assertEqual(segment.regioes_de_tabela(prosa), [])
+
+    def test_tenda_p1_tabelas_com_layout_sem_a_ultima_linha_do_paragrafo(self):
+        tabelas = self.tabelas(self.segs("tenda", layout_fixture("tenda")))
+        self.assertEqual([s.segmento_id for s in tabelas], ["p1.s4", "p1.s7"])
+        for s in tabelas:
+            self.assertTrue(s.conferido())
+            self.assertIsNotNone(s.layout)
+            self.assertFalse(s.trecho.startswith("neste indicador"), s.trecho[:40])  # fim do parágrafo anterior fica fora
+            self.assertNotIn("neste indicador", s.layout)
+            self.assertTrue(set(s.trecho.split()) <= set(s.layout.split()))
+        linha = next(l for l in tabelas[0].layout.split("\n") if l.strip().startswith("Tenda"))
+        self.assertEqual(linha.split(), ["Tenda", "34,0", "36,0", "36,0", "37,0", "36,6"])  # linha inteira, na ordem
+
+    def test_tenda_p2_o_layout_associa_consolidado_aos_numeros_certos(self):
+        """Sem layout o texto sai '… 360,0 400,0 289,4 Atual* Consolidado' (rótulos DEPOIS dos números)."""
+        tabela = self.tabelas(self.segs("tenda_p2", layout_fixture("tenda_p2")))[0]
+        self.assertTrue(tabela.trecho.endswith("289,4 Atual* Consolidado"))  # trecho literal: ambíguo
+        linhas = {l.split()[0]: l.split()[1:] for l in tabela.layout.split("\n") if l.split()[:1] and l.split()[0] in ("Tenda", "ALEA", "Consolidado")}
+        self.assertEqual(linhas["Consolidado"], ["360,0", "400,0", "289,4"])
+        self.assertEqual(linhas["ALEA"], ["0,0", "20,0", "-45,4"])
+        self.assertIn("Atual*", tabela.layout)
+        self.assertLess(tabela.layout.index("Anterior"), tabela.layout.index("Atual*"))
+
+    def test_bb_tabela_de_datas_vira_segmento_e_nao_cola_na_prosa(self):
+        segs = self.segs("bb", layout_fixture("bb"))
+        tabelas = self.tabelas(segs)
+        self.assertEqual(len(tabelas), 1)
+        self.assertTrue(tabelas[0].conferido())
+        linha = next(l for l in tabelas[0].layout.split("\n") if "1º TRIM/2025" in l)
+        self.assertEqual(linha.split()[0:3], ["1º", "TRIM/2025", "26/02/25"])  # trimestre e datas na MESMA linha
+        trechos = [s.trecho for s in segs if s.tipo == "sentenca"]
+        self.assertTrue(any(t.endswith("conforme quadro abaixo:") for t in trechos))
+        self.assertTrue(any(t.startswith("4. Quando a distribuição") for t in trechos))
+        self.assertFalse(any("DATA BASE" in t for t in trechos))  # a tabela saiu da prosa
+
+    def test_sem_layout_o_bb_continua_achatado_numa_sentenca(self):
+        """Limite documentado: sem o -layout a tabela de datas da BB não é detectada."""
+        segs = self.segs("bb", None)
+        self.assertEqual(self.tabelas(segs), [])
+        self.assertTrue(any("DATA BASE" in s.trecho for s in segs))
+
+    def test_sem_layout_a_heuristica_antiga_ainda_acha_as_tabelas_da_tenda(self):
+        tabelas = self.tabelas(self.segs("tenda", None))
+        self.assertEqual([s.segmento_id for s in tabelas], ["p1.s4", "p1.s7"])
+        self.assertTrue(all(s.layout is None for s in tabelas))
+
+    def test_layout_de_outro_documento_nao_mapeia_nada(self):
+        segs = self.segs("tenda", layout_fixture("bb"))
+        self.assertTrue(all(s.layout is None for s in segs))
+        self.assertEqual([s.segmento_id for s in self.tabelas(segs)], ["p1.s4", "p1.s7"])  # só a heurística
+
+    def test_layout_curto_ou_ausente_para_algumas_paginas(self):
+        segs = segment.segmentar(paginas_fixture("tenda") * 2, paginas_layout=layout_fixture("tenda"))  # layout só da 1ª
+        self.assertEqual([s.pagina for s in segs if s.layout], [1, 1])
+
+    def test_tabela_nao_altera_valores_nem_ids_da_prosa(self):
+        com = {s.segmento_id: s.trecho for s in self.segs("tenda", layout_fixture("tenda")) if s.tipo == "sentenca"}
+        sem = {s.segmento_id: s.trecho for s in self.segs("tenda", None) if s.tipo == "sentenca"}
+        self.assertEqual(com, sem)
 
 
 class RulesTest(unittest.TestCase):
@@ -611,6 +764,43 @@ class PipelineTest(TmpDirMixin, unittest.TestCase):
         self.assertEqual([i for i, t in tipos.items() if t == "tabela"], ["p1.s4", "p1.s7"])
         self.assertTrue(all(t in (None, "tabela") for t in tipos.values()))
 
+    def test_tabela_com_layout_no_pipeline(self):
+        meta = {"categoria": "Fato Relevante", "assunto": "Guidance", "codigo_cvm": "21148", "data_entrega": "2025-08-07"}
+        saida = pipeline.gerar_baseline("TENDA-P1", 1, "2025-08-07", arquivo_local=self.pdf, metadados=meta,
+                                        manifesto=self.tmp / "nao_existe.sqlite",
+                                        extrator=lambda _p: paginas_fixture("tenda"),
+                                        layout_extrator=lambda _p: layout_fixture("tenda"))
+        self.assertValida(saida, usar_papeis=False)
+        com_layout = [e["segmento_id"] for e in saida["evidencias"] if "tabela_layout" in e]
+        self.assertEqual(com_layout, ["p1.s4", "p1.s7"])
+        self.assertTrue(all(e["tipo_segmento"] == "tabela" for e in saida["evidencias"] if "tabela_layout" in e))
+        self.assertTrue(all("tabela_layout" not in e for e in saida["evidencias"] if "tipo_segmento" not in e))
+        self.assertTrue(all(e["valores"] == [] for e in saida["evidencias"] if "tabela_layout" in e))  # número nu fica fora
+
+    def test_layout_que_falha_nao_derruba_o_pipeline(self):
+        def quebra(_p):
+            raise extract.ExtracaoErro("pdftotext -layout falhou")
+
+        saida = self.rodar("cosan", layout_extrator=quebra)
+        self.assertEqual(saida["status"], "ok")
+        self.assertTrue(all("tabela_layout" not in e for e in saida["evidencias"]))
+
+    def test_layout_desligado(self):
+        self.assertEqual(self.rodar("cosan", layout_extrator=None)["status"], "ok")
+
+    def test_idioma_misto_gera_aviso_texto_parcial(self):
+        saida = pipeline.gerar_baseline("CPFL-P1", 1, "2025-10-16", arquivo_local=self.pdf,
+                                        metadados={"categoria": "Fato Relevante", "assunto": "Renúncia",
+                                                   "codigo_cvm": "18660", "data_entrega": "2025-10-16"},
+                                        manifesto=self.tmp / "nao_existe.sqlite",
+                                        extrator=lambda _p: paginas_fixture("cpfl"), layout_extrator=None)
+        self.assertValida(saida, usar_papeis=False)
+        misto = [a for a in saida["avisos"] if a["codigo"] == "texto_parcial"]
+        self.assertEqual(len(misto), 1)
+        self.assertIn("português e inglês", misto[0]["detalhe"])
+        self.assertIn(misto[0]["evidencia"], {e["segmento_id"] for e in saida["evidencias"]})
+        self.assertIn("carta de renúncia", " ".join(e["trecho"] for e in saida["evidencias"]))
+
     def test_sem_campos_cortados_e_duracao_preenchida(self):
         saida = self.rodar("cosan")
         self.assertEqual(set(saida["agente"]["duracao_ms"]), {"extracao", "llm", "verificacao"})
@@ -647,6 +837,23 @@ class RealPdfTest(unittest.TestCase):
                     for campo in ("trecho", "pagina", "char_inicio", "char_fim", "valores", "datas"):
                         self.assertEqual(mine[theirs["segmento_id"]][campo], theirs[campo])
                 self.assertEqual(saida["avisos"], ref["avisos"])
+
+    def test_pdf_real_tenda_e_bb_com_layout(self):
+        casos = {"tenda": RAIZ / "tmp/evidencias_proto/cases2/tenda_guidance.pdf",
+                 "bb": RAIZ / "tmp/evidencias_proto/cases/bb_payout.pdf"}
+        for nome, pdf in casos.items():
+            with self.subTest(caso=nome):
+                if not pdf.exists():
+                    self.skipTest(f"{pdf.name} ausente")
+                saida = pipeline.gerar_baseline("P-" + nome, 1, "2025-12-31", arquivo_local=pdf,
+                                                metadados={"categoria": "Fato Relevante", "assunto": nome,
+                                                           "codigo_cvm": "1", "data_entrega": "2025-12-31"},
+                                                manifesto=Path("/nao/existe.sqlite"))
+                self.assertEqual(saida["status"], "ok")
+                self.assertEqual(contrato.erros_schema(saida), [])
+                self.assertEqual(contrato.erros_semanticos(saida, usar_papeis=False), [])
+                n = sum("tabela_layout" in e for e in saida["evidencias"])
+                self.assertEqual(n, {"tenda": 3, "bb": 1}[nome])  # tenda: p1 x2 + p2 (a EN da p4 é descartada)
 
 
 if __name__ == "__main__":

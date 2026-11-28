@@ -172,6 +172,21 @@ class SchemaRejeitaTest(unittest.TestCase):
         saida["evidencias"][0]["tipo_segmento"] = "grafico"
         self.assertRejeita(saida)
 
+    def test_tabela_layout_opcional_string_e_so_em_tabela(self):
+        saida = copy.deepcopy(self.base)
+        ev = saida["evidencias"][1]
+        ev["tabela_layout"] = ev["trecho"]
+        self.assertEqual(erros_schema(saida), [])           # o schema só confere o tipo
+        self.assertTrue(erros_semanticos(saida))             # mas sem tipo_segmento = tabela é erro semântico
+        ev["tipo_segmento"] = "tabela"
+        self.assertEqual(erros_semanticos(saida), [])
+        ev["tabela_layout"] = "só parte"                     # não contém as células do trecho
+        self.assertTrue(erros_semanticos(saida))
+        ev["tabela_layout"] = 5
+        self.assertRejeita(saida)
+        ev["tabela_layout"] = ""
+        self.assertRejeita(saida)
+
     def test_nome_da_companhia_e_opcional(self):
         saida = copy.deepcopy(self.base)
         del saida["documento"]["companhia"]["nome"]

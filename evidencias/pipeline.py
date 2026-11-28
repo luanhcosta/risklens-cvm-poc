@@ -60,6 +60,7 @@ def gerar_evidencias(
     raiz: Path = corpus.RAIZ,
     dir_ipe: Path = corpus.DIR_IPE_PADRAO,
     extrator: Callable[[Path], list[list[str]]] = extract.extrair_paginas,
+    layout_extrator: Callable[[Path], list[str]] | None = extract.extrair_layout,
 ) -> dict:
     """`usar_papeis=False` (baseline) restringe as lacunas a `sem_valor_financeiro`."""
     if not _RE_DATA_ISO.match(data_corte or ""):
@@ -97,7 +98,13 @@ def gerar_evidencias(
     if vazias:
         avisos.append({"codigo": "texto_parcial", "evidencia": None,
                        "detalhe": f"páginas sem texto extraível: {vazias}"})
-    segmentos = segment.segmentar(paginas)
+    paginas_layout = None
+    if layout_extrator is not None:
+        try:
+            paginas_layout = layout_extrator(doc.caminho)  # só para ler tabelas; se falhar, segue sem layout
+        except extract.ExtracaoErro:
+            paginas_layout = None
+    segmentos = segment.segmentar(paginas, paginas_layout=paginas_layout)
     duracao["extracao"] = ms(inicio)
     if not segmentos:
         return encerrar(doc, "evidencia_insuficiente", "nenhuma sentença de corpo em português encontrada",
@@ -122,6 +129,11 @@ def gerar_evidencias(
         }
         if seg.tipo != "sentenca":
             evidencia["tipo_segmento"] = seg.tipo  # campo opcional do contrato: ausente = sentenca
+        if seg.layout:
+            evidencia["tabela_layout"] = seg.layout  # campo opcional: tabela com colunas alinhadas
+        if seg.idioma == "misto":
+            avisos.append({"codigo": "texto_parcial", "evidencia": seg.segmento_id,
+                           "detalhe": "sentença com português e inglês misturados (provável layout em duas colunas)"})
         evidencias.append(evidencia)
     avisos += rules.derivar_avisos(evidencias, data_corte)
     lacunas = rules.derivar_lacunas(evidencias, usar_papeis=usar_papeis)
