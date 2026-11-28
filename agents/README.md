@@ -20,6 +20,7 @@ documento IPE já baixado (PDF)
 - `evento.classe` é cópia de `evento_classe.codigos`; `grupo_severidade` vem do mapeamento `GROUPS`, que cobre todos os códigos da taxonomia.
 - Sem `impacto_declarado`, a direção é forçada para `indeterminado`. Com `sem_quantificacao` ou `sem_valor_financeiro`, o racional da severidade registra que a magnitude vem do motor.
 - `citacoes[]` traz, para cada evidência citada, os `segmentos` literais (página e offsets), para o validador e o gestor conferirem no original.
+- A resposta é pedida com um JSON Schema montado por chamada (ids `ev{n}` e tickers candidatos como enum), aplicado pelo servidor com `response_format: json_schema`. O código valida tudo de novo depois.
 - `evidencias_ref` registra `schema_version`, modelo e `prompt_hash` do agente de evidências.
 
 ## Executar na PGX
@@ -31,12 +32,14 @@ cd /home/hackathonpgx/risklens-cvm-poc
 ./scripts/start_qwen_server.sh
 ```
 
+O script sobe o servidor com o raciocínio do Qwen desligado (`enable_thinking: false`) e contexto de 65536 tokens (`QWEN_CTX_SIZE`): o agente de evidências manda o documento inteiro numa chamada, e com o raciocínio ligado o modelo devolve `content` vazio.
+
 O endpoint e o modelo vêm de [`config/evidencias.yml`](../config/evidencias.yml). Enquanto o modelo da config estiver como `CONFIGURAR`, informe-os na linha de comando. Em outro terminal, rode a cadeia completa sobre um PDF já baixado pelo ingest IPE:
 
 ```bash
 .venv/bin/python -m agents run \
   --document data/raw/cvm/ipe/documents/2018/68/023310IPE040920180204334713-28_v2_68e6498eaa0c.pdf \
-  --endpoint http://127.0.0.1:18080/v1 --model qwen3.5-0.8b --response-format json_object \
+  --endpoint http://127.0.0.1:18080/v1 --model qwen3.5-0.8b \
   --output-dir outputs/agents-real-cvc
 ```
 
@@ -44,7 +47,7 @@ Ou pelo protocolo:
 
 ```bash
 .venv/bin/python -m agents run --protocolo 023310IPE040920180204334713-28 --versao 2 \
-  --endpoint http://127.0.0.1:18080/v1 --model qwen3.5-0.8b --response-format json_object
+  --endpoint http://127.0.0.1:18080/v1 --model qwen3.5-0.8b
 ```
 
 O comando consulta `documents_manifest.sqlite`, usa a data de entrega como data de corte e relaciona o CNPJ aos tickers de `data/raw/yahoo/active_securities.csv`. Use `--ticker` (repetível) e `--data-corte` para sobrescrever. O agente de evidências confere o PDF e o SHA-256 do manifesto; o comando não baixa documentos.
@@ -54,7 +57,7 @@ Para rodar só a análise sobre uma saída pronta do agente de evidências, por 
 ```bash
 .venv/bin/python -m agents run \
   --evidencias poc/contratos/exemplos/evidencias_cosan.json --ticker CSAN3 \
-  --endpoint http://127.0.0.1:18080/v1 --model qwen3.5-0.8b --response-format json_object
+  --endpoint http://127.0.0.1:18080/v1 --model qwen3.5-0.8b
 ```
 
 Resultados em `--output-dir` (padrão `outputs/agents-demo/`):
@@ -70,5 +73,5 @@ analise-financeira.json        saída da análise (schema 0.2)
 
 - OCR não está habilitado: PDF escaneado devolve `texto_insuficiente`.
 - Documentos acima de ~120 mil caracteres ficam fora da chamada única do agente de evidências e devolvem `falha`.
-- O Qwen3.5-0.8B é suficiente para integração, mas não para avaliar qualidade final.
+- O Qwen3.5-0.8B é suficiente para validar a análise financeira, mas não o agente de evidências: em PDF real ele entra em repetição e estoura `max_tokens` na resposta v2.0, que devolve `falha`. A escolha do modelo segue o bake-off de [`plano_evidencias.md`](../poc/contratos/plano_evidencias.md).
 - O validador determinístico (T01 de `docs/fluxo-decisao/`) ainda é uma etapa posterior.

@@ -109,6 +109,33 @@ def evidence_for_prompt(row: dict, warnings: list[dict]) -> dict:
     return item
 
 
+def response_schema(evidence_ids: list[str], tickers: list[str]) -> dict:
+    """JSON Schema da resposta, montado por chamada: ids e tickers só podem ser os recebidos.
+
+    Vai ao endpoint quando a config usa `response_format: json_schema` (decodificação guiada); o código
+    continua validando tudo depois, porque nem todo servidor aplica o schema.
+    """
+    refs = {"type": "array", "items": {"type": "string", "enum": evidence_ids}}
+
+    def obj(properties: dict) -> dict:
+        return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
+
+    ticker = {"type": "string", "enum": tickers} if tickers else {"type": "string"}
+    return obj({
+        "evento": obj({"resumo": {"type": "string"}, "evidencias": refs}),
+        "ativos_afetados": {"type": "array", "items": obj({"ticker": ticker, "mecanismo": {"type": "string"}})},
+        "direcao": {"type": "string", "enum": sorted(DIRECTIONS)},
+        "mecanismo": {"type": "string"},
+        "severidade_sugerida": {"type": "string", "enum": sorted(SEVERITY)},
+        "severidade_base": obj({"racional": {"type": "string"}, "evidencias": refs}),
+        "confianca": {"type": "string", "enum": sorted(CONFIDENCE)},
+        "incerteza": {"type": "array", "items": {"type": "string"}},
+        "horizonte_dias_sugerido": {"type": "integer"},
+        "metodo_sugerido": {"type": "string", "enum": sorted(METHODS)},
+        "afirmacoes": {"type": "array", "items": obj({"texto": {"type": "string"}, "evidencias": refs})},
+    })
+
+
 @dataclass
 class FinancialAnalysisAgent:
     llm: ClienteLLM
@@ -173,7 +200,8 @@ class FinancialAnalysisAgent:
         }, ensure_ascii=False)
         messages = [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": user}]
         try:
-            raw = parse_json_object(self.llm.completar(messages))
+            schema = response_schema([row["id"] for row in evidences], [str(row["ticker"]) for row in candidate_assets])
+            raw = parse_json_object(self.llm.completar(messages, schema))
         except LLMErro as error:
             return self._not_ok(evidence_bundle, "falha", str(error))
 

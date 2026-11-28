@@ -130,6 +130,15 @@ class FinancialAgentContractV2Tests(unittest.TestCase):
     def test_every_taxonomy_code_has_a_group(self):
         self.assertEqual(set(tax.carregar().codigos) - set(GROUPS), set())
 
+    def test_response_schema_restricts_ids_and_tickers(self):
+        evidence = example("tenda")
+        _, fake = self.run_agent(evidence, "TEND3", [analysis_response(evidence, "TEND3")])
+        schema = fake.chamadas[0][1]
+        ids = [row["id"] for row in evidence["evidencias"]]
+        self.assertEqual(schema["properties"]["evento"]["properties"]["evidencias"]["items"]["enum"], ids)
+        self.assertEqual(schema["properties"]["ativos_afetados"]["items"]["properties"]["ticker"]["enum"], ["TEND3"])
+        self.assertEqual(set(schema["required"]), set(schema["properties"]))
+
     def test_parse_json_object_with_markdown(self):
         self.assertEqual(parse_json_object('```json\n{"ok": true}\n```'), {"ok": True})
 
