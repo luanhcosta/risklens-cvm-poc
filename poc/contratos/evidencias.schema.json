@@ -1,0 +1,604 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/luanhcosta/risklens-cvm-poc/poc/contratos/evidencias.schema.json",
+  "title": "Saída do agente de evidências (v2.0)",
+  "description": "Fonte da verdade do esquema é poc/contratos/evidencias.md. Este arquivo e o .md mudam juntos; mudanças registradas no Histórico do .md.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "status",
+    "motivo_status",
+    "data_corte",
+    "modo",
+    "agente",
+    "documento",
+    "evidencias",
+    "lacunas",
+    "avisos"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "2.0"
+    },
+    "status": {
+      "enum": [
+        "ok",
+        "evidencia_insuficiente",
+        "texto_insuficiente",
+        "formato_nao_suportado",
+        "falha"
+      ]
+    },
+    "motivo_status": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "data_corte": {
+      "$ref": "#/$defs/data_iso"
+    },
+    "modo": {
+      "enum": [
+        "completo",
+        "selecao_llm"
+      ]
+    },
+    "agente": {
+      "type": "object",
+      "required": [
+        "modelo",
+        "prompt_hash",
+        "extracao",
+        "ocr_aplicado",
+        "duracao_ms"
+      ],
+      "properties": {
+        "modelo": {
+          "type": "string",
+          "minLength": 1
+        },
+        "prompt_hash": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "extracao": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ocr_aplicado": {
+          "type": "boolean"
+        },
+        "duracao_ms": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "extracao",
+                "llm",
+                "verificacao"
+              ],
+              "properties": {
+                "extracao": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "llm": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "verificacao": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "documento": {
+      "type": "object"
+    },
+    "evento_classe": {
+      "description": "Tipo do evento (nível do documento), da taxonomia poc/contratos/taxonomia_evento.json (base: Res. CVM 44/2021, art. 2º, parágrafo único). 1 a 3 códigos; o primeiro é o principal. OBRIGATÓRIO quando status = ok; ausente quando status != ok. Os códigos válidos ficam no arquivo da taxonomia (conferidos por teste), não neste schema.",
+      "type": "object",
+      "required": [
+        "taxonomia",
+        "codigos"
+      ],
+      "properties": {
+        "taxonomia": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+/[0-9]+\\.[0-9]+$"
+        },
+        "codigos": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z_]+$"
+          }
+        }
+      }
+    },
+    "evidencias": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/evidencia"
+      }
+    },
+    "lacunas": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "sem_valor_financeiro",
+          "sem_quantificacao",
+          "sem_prazo_ou_duracao",
+          "sem_impacto_declarado",
+          "sem_mitigacao",
+          "sem_condicao_ou_incerteza"
+        ]
+      }
+    },
+    "avisos": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/aviso"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "ok"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "motivo_status": {
+            "type": "null"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "motivo_status": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "ok"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "documento": {
+            "$ref": "#/$defs/documento_completo"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "documento": {
+            "$ref": "#/$defs/documento_parcial"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "ok"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "evento_classe"
+        ]
+      }
+    }
+  ],
+  "$defs": {
+    "data_iso": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+    },
+    "papel": {
+      "enum": [
+        "fato_evento",
+        "quantificacao",
+        "impacto_declarado",
+        "mitigacao",
+        "condicao_ou_incerteza",
+        "prazo"
+      ]
+    },
+    "evidencia": {
+      "description": "Um dado ou fato do documento, com os trechos literais que o sustentam. Não está presa a uma sentença.",
+      "type": "object",
+      "required": [
+        "id",
+        "papeis",
+        "descricao",
+        "segmentos",
+        "valores",
+        "datas",
+        "verificada_no_original"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/evidencia_id"
+        },
+        "papeis": {
+          "description": "1 a 3 papéis (o primeiro é o principal).",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/papel"
+          }
+        },
+        "descricao": {
+          "description": "Texto do LLM que reformula o que os trechos dizem. Todo número e toda data dele existem nos segmentos (conferido por código); não avalia nem conclui.",
+          "type": "string",
+          "minLength": 1
+        },
+        "segmentos": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/segmento"
+          }
+        },
+        "valores": {
+          "description": "Valores que a descrição menciona e o código confirma nos segmentos.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/valor"
+          }
+        },
+        "datas": {
+          "description": "Datas dos segmentos que a descrição repete.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/data_citada"
+          }
+        },
+        "verificada_no_original": {
+          "description": "Todos os segmentos são idênticos ao texto da página.",
+          "type": "boolean"
+        }
+      }
+    },
+    "valor": {
+      "type": "object",
+      "required": [
+        "texto",
+        "tipo",
+        "numero",
+        "moeda",
+        "qualificador",
+        "segmento",
+        "explicito"
+      ],
+      "properties": {
+        "texto": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tipo": {
+          "enum": [
+            "monetario",
+            "percentual"
+          ]
+        },
+        "numero": {
+          "type": "number"
+        },
+        "moeda": {
+          "enum": [
+            "USD",
+            "BRL",
+            null
+          ]
+        },
+        "qualificador": {
+          "enum": [
+            "exato",
+            "aprox",
+            "ate",
+            "mais_de",
+            "menos_de",
+            "faixa"
+          ]
+        },
+        "numero_max": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "segmento": {
+          "description": "Índice, em segmentos, do trecho que confirma o valor.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "explicito": {
+          "description": "true: moeda ou % colados ao número no trecho (lido por regex). false: número nu de tabela cuja unidade vem da LEITURA da descrição; o número existe literalmente no trecho, a unidade é leitura do LLM.",
+          "type": "boolean"
+        }
+      },
+      "allOf": [
+        {
+          "description": "Percentual não tem moeda.",
+          "if": {
+            "properties": {
+              "tipo": {
+                "const": "percentual"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "moeda": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "description": "Faixa: numero = mínimo, numero_max = máximo (obrigatório e >= numero é checado no teste).",
+          "if": {
+            "properties": {
+              "qualificador": {
+                "const": "faixa"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "numero_max"
+            ],
+            "properties": {
+              "numero_max": {
+                "type": "number"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "numero_max": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "data_citada": {
+      "type": "object",
+      "required": [
+        "texto",
+        "iso",
+        "posterior_ao_corte",
+        "segmento"
+      ],
+      "properties": {
+        "texto": {
+          "type": "string",
+          "minLength": 1
+        },
+        "iso": {
+          "$ref": "#/$defs/data_iso"
+        },
+        "posterior_ao_corte": {
+          "type": "boolean"
+        },
+        "segmento": {
+          "description": "Índice, em segmentos, do trecho que contém a data.",
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "aviso": {
+      "type": "object",
+      "required": [
+        "codigo",
+        "evidencia",
+        "detalhe"
+      ],
+      "properties": {
+        "codigo": {
+          "enum": [
+            "data_citada_posterior_ao_corte",
+            "texto_parcial",
+            "versao_nao_vigente"
+          ]
+        },
+        "evidencia": {
+          "description": "id da evidência (ev1...); null quando o aviso é do documento inteiro (ex.: versao_nao_vigente).",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/evidencia_id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "detalhe": {
+          "type": "string"
+        }
+      }
+    },
+    "documento_completo": {
+      "type": "object",
+      "required": [
+        "protocolo",
+        "versao",
+        "sha256",
+        "companhia",
+        "categoria",
+        "assunto_declarado",
+        "data_entrega"
+      ],
+      "properties": {
+        "protocolo": {
+          "type": "string",
+          "minLength": 1
+        },
+        "versao": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "companhia": {
+          "type": "object",
+          "required": [
+            "codigo_cvm"
+          ],
+          "properties": {
+            "nome": {
+              "type": "string",
+              "minLength": 1
+            },
+            "codigo_cvm": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            }
+          }
+        },
+        "categoria": {
+          "type": "string"
+        },
+        "assunto_declarado": {
+          "type": "string"
+        },
+        "data_entrega": {
+          "$ref": "#/$defs/data_iso"
+        }
+      }
+    },
+    "documento_parcial": {
+      "description": "Quando status != ok o documento pode não estar no corpus: só protocolo e versao são obrigatórios; o resto vem preenchido quando conhecido, senão null/ausente.",
+      "type": "object",
+      "required": [
+        "protocolo",
+        "versao"
+      ],
+      "properties": {
+        "protocolo": {
+          "type": "string",
+          "minLength": 1
+        },
+        "versao": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "companhia": {
+          "type": "object",
+          "required": [
+            "codigo_cvm"
+          ],
+          "properties": {
+            "nome": {
+              "type": "string",
+              "minLength": 1
+            },
+            "codigo_cvm": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            }
+          }
+        },
+        "categoria": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "assunto_declarado": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "data_entrega": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/data_iso"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "evidencia_id": {
+      "type": "string",
+      "pattern": "^ev[0-9]+$"
+    },
+    "segmento": {
+      "description": "Trecho CONTÍGUO e LITERAL do texto normalizado de uma página: texto_pagina[char_inicio:char_fim] == trecho.",
+      "type": "object",
+      "required": [
+        "pagina",
+        "char_inicio",
+        "char_fim",
+        "trecho"
+      ],
+      "properties": {
+        "pagina": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "char_inicio": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "char_fim": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "trecho": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}
