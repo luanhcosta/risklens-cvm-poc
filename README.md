@@ -10,7 +10,8 @@ Fundação de dados e implementação do projeto RiskLens CVM para análise fina
 - Checksums dos arquivos obtidos: [`data/SHA256SUMS`](data/SHA256SUMS)
 - Arquitetura, plano central e backlog: [`planejamento/README.md`](planejamento/README.md)
 - Fluxo posterior aos agentes, com validação, avaliação histórica e entrega final: [`docs/fluxo-decisao/README.md`](docs/fluxo-decisao/README.md)
-- Implementação inicial dos agentes de evidências e análise financeira: [`agents/README.md`](agents/README.md)
+- Agente de evidências (contrato v2.0): implementação em [`evidencias/`](evidencias/), contrato em [`poc/contratos/evidencias.md`](poc/contratos/evidencias.md) e decisões em [`poc/contratos/plano_evidencias.md`](poc/contratos/plano_evidencias.md)
+- Cadeia de agentes (evidências → análise financeira): [`agents/README.md`](agents/README.md)
 
 Os arquivos brutos são mantidos localmente em `data/raw/` e ignorados pelo Git para evitar versionar centenas de megabytes de dados públicos reproduzíveis.
 

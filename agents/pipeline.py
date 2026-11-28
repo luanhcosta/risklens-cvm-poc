@@ -1,21 +1,29 @@
-"""CLI dos agentes de evidências e análise financeira."""
+"""CLI da cadeia de agentes: documento IPE -> agente de evidências (contrato v2.0) -> agente de análise financeira.
+
+O agente de evidências é o pacote `evidencias/` (contrato em poc/contratos/evidencias.md). Este módulo só
+orquestra: resolve documento, data de corte e ativos candidatos, chama os dois agentes com o mesmo endpoint
+OpenAI-compatible e grava os JSONs auditáveis.
+"""
 
 from __future__ import annotations
 
 import argparse
 import csv
-import hashlib
+import dataclasses
 import json
 import sqlite3
-import subprocess
 from pathlib import Path
 
-from agents.evidence import EvidenceAgent
+from evidencias import llm as llm_config
+from evidencias.pipeline import gerar_evidencias
+
 from agents.financial import FinancialAnalysisAgent
-from agents.llm import OpenAICompatibleClient
 
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
+MANIFEST = PROJECT_DIR / "data" / "raw" / "cvm" / "ipe" / "documents_manifest.sqlite"
+SECURITIES = PROJECT_DIR / "data" / "raw" / "yahoo" / "active_securities.csv"
+UNCONFIGURED_MODEL = "CONFIGURAR"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -23,26 +31,19 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
     run = subparsers.add_parser("run", help="Executa evidências e análise financeira.")
     source = run.add_mutually_exclusive_group(required=True)
-    source.add_argument("--input", type=Path, help="JSON com documento, texto, data_corte e ativos_candidatos.")
     source.add_argument("--document", type=Path, help="PDF já baixado e registrado no manifesto IPE.")
-    run.add_argument("--ticker", action="append", default=[], help="Ticker afetado; repetível e opcional para --document.")
-    run.add_argument("--data-corte", help="Sobrescreve a data de corte do manifesto para --document (AAAA-MM-DD).")
-    run.add_argument(
-        "--manifest",
-        type=Path,
-        default=PROJECT_DIR / "data" / "raw" / "cvm" / "ipe" / "documents_manifest.sqlite",
-        help="Manifesto SQLite dos documentos IPE.",
-    )
-    run.add_argument(
-        "--securities",
-        type=Path,
-        default=PROJECT_DIR / "data" / "raw" / "yahoo" / "active_securities.csv",
-        help="Universo usado para relacionar CNPJ e ticker.",
-    )
+    source.add_argument("--protocolo", help="Protocolo IPE já baixado (use com --versao).")
+    source.add_argument("--evidencias", type=Path, help="Saída pronta do agente de evidências (v2.0); roda só a análise.")
+    run.add_argument("--versao", type=int, default=1, help="Versão do protocolo IPE (padrão: 1).")
+    run.add_argument("--ticker", action="append", default=[], help="Ticker afetado; repetível. Obrigatório com --evidencias.")
+    run.add_argument("--data-corte", help="Sobrescreve a data de corte do manifesto (AAAA-MM-DD).")
+    run.add_argument("--manifest", type=Path, default=MANIFEST, help="Manifesto SQLite dos documentos IPE.")
+    run.add_argument("--securities", type=Path, default=SECURITIES, help="Universo usado para relacionar CNPJ e ticker.")
     run.add_argument("--output-dir", type=Path, default=PROJECT_DIR / "outputs" / "agents-demo")
-    run.add_argument("--endpoint", default="http://127.0.0.1:18080/v1")
-    run.add_argument("--model", default="qwen3.5-0.8b")
-    run.add_argument("--taxonomy", type=Path, default=PROJECT_DIR / "agents" / "contracts" / "taxonomia_evento.json")
+    run.add_argument("--config", type=Path, default=llm_config.CONFIG_PADRAO, help="Config do endpoint do LLM.")
+    run.add_argument("--endpoint", help="Sobrescreve llm.base_url da config.")
+    run.add_argument("--model", help="Sobrescreve llm.modelo da config.")
+    run.add_argument("--response-format", choices=("json_schema", "json_object", "none"), help="Sobrescreve llm.response_format.")
     return parser
 
 
@@ -51,28 +52,19 @@ def write_json(path: Path, value: dict) -> None:
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def file_sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def normalize_cnpj(value: str | None) -> str:
     return "".join(character for character in (value or "") if character.isdigit())
 
 
-def securities_for_company(path: Path, cnpj: str, event_date: str) -> tuple[list[str], str | None]:
+def securities_for_company(path: Path, cnpj: str, event_date: str) -> list[str]:
+    """Tickers do emissor vigentes na data do evento, segundo o universo de papéis ativos."""
     if not path.is_file() or not cnpj:
-        return [], None
+        return []
     tickers: list[str] = []
-    company_name = None
     with path.open(encoding="utf-8", newline="") as stream:
         for row in csv.DictReader(stream):
             if normalize_cnpj(row.get("cnpj")) != normalize_cnpj(cnpj):
                 continue
-            company_name = company_name or row.get("company_name") or None
             first_date = row.get("first_date") or ""
             last_date = row.get("last_date") or ""
             if first_date and event_date and event_date < first_date:
@@ -82,134 +74,125 @@ def securities_for_company(path: Path, cnpj: str, event_date: str) -> tuple[list
             ticker = (row.get("ticker_b3") or "").strip().upper()
             if ticker and ticker not in tickers:
                 tickers.append(ticker)
-    return tickers, company_name
+    return tickers
 
 
-def extract_pdf_text(path: Path) -> str:
-    if path.suffix.lower() != ".pdf":
-        raise ValueError(f"formato ainda não suportado: {path.suffix or 'sem extensão'}; use um PDF")
+def manifest_row(manifest_path: Path, *, local_path: str | None = None, protocol: str | None = None, version: int | None = None) -> sqlite3.Row:
+    if not manifest_path.is_file():
+        raise FileNotFoundError(f"manifesto não encontrado: {manifest_path}")
+    connection = sqlite3.connect(f"file:{manifest_path.resolve()}?mode=ro", uri=True)
+    connection.row_factory = sqlite3.Row
+    columns = "protocol, version, delivery_date, reference_date, company_cnpj, local_path"
     try:
-        result = subprocess.run(
-            ["pdftotext", "-layout", str(path), "-"],
-            check=True,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=180,
-        )
-    except FileNotFoundError as exc:
-        raise RuntimeError("pdftotext não está instalado na máquina") from exc
-    if not result.stdout.strip():
-        raise ValueError("o PDF não contém texto extraível; OCR ainda não está habilitado")
-    return result.stdout
+        if local_path is not None:
+            row = connection.execute(
+                f"SELECT {columns} FROM documents WHERE local_path = ? AND status = 'downloaded'", (local_path,)
+            ).fetchone()
+            missing = f"documento não consta como downloaded no manifesto: {local_path}"
+        else:
+            row = connection.execute(
+                f"SELECT {columns} FROM documents WHERE protocol = ? AND version = ? AND status = 'downloaded'",
+                (protocol, str(version)),
+            ).fetchone()
+            missing = f"protocolo {protocol} v{version} não consta como downloaded no manifesto"
+    finally:
+        connection.close()
+    if row is None:
+        raise ValueError(missing)
+    return row
 
 
-def build_document_request(
-    document_path: Path,
+def resolve_document(
+    *,
     manifest_path: Path,
     securities_path: Path,
+    document_path: Path | None = None,
+    protocol: str | None = None,
+    version: int = 1,
     explicit_tickers: list[str] | None = None,
     data_corte: str | None = None,
     project_dir: Path = PROJECT_DIR,
 ) -> dict:
-    project_dir = project_dir.resolve()
-    document_path = document_path if document_path.is_absolute() else project_dir / document_path
-    document_path = document_path.resolve()
-    if not document_path.is_file():
-        raise FileNotFoundError(f"documento não encontrado: {document_path}")
-    try:
-        local_path = document_path.relative_to(project_dir).as_posix()
-    except ValueError as exc:
-        raise ValueError(f"o documento precisa estar dentro do repositório: {project_dir}") from exc
-    if not manifest_path.is_file():
-        raise FileNotFoundError(f"manifesto não encontrado: {manifest_path}")
+    """Protocolo, versão, data de corte e ativos candidatos de um documento já baixado.
 
-    connection = sqlite3.connect(f"file:{manifest_path.resolve()}?mode=ro", uri=True)
-    connection.row_factory = sqlite3.Row
-    try:
-        row = connection.execute(
-            """
-            SELECT protocol, version, delivery_date, reference_date, cvm_code,
-                   company_cnpj, category, document_type, subject, sha256
-            FROM documents WHERE local_path = ? AND status = 'downloaded'
-            """,
-            (local_path,),
-        ).fetchone()
-    finally:
-        connection.close()
-    if row is None:
-        raise ValueError(f"documento não consta como downloaded no manifesto: {local_path}")
+    A integridade do arquivo (PDF, sha256 do manifesto) é conferida pelo agente de evidências.
+    """
+    if document_path is not None:
+        project_dir = project_dir.resolve()
+        document_path = document_path if document_path.is_absolute() else project_dir / document_path
+        try:
+            local_path = document_path.resolve().relative_to(project_dir).as_posix()
+        except ValueError as exc:
+            raise ValueError(f"o documento precisa estar dentro do repositório: {project_dir}") from exc
+        row = manifest_row(manifest_path, local_path=local_path)
+    else:
+        row = manifest_row(manifest_path, protocol=protocol, version=version)
 
-    actual_sha256 = file_sha256(document_path)
-    if row["sha256"] and actual_sha256 != row["sha256"]:
-        raise ValueError(f"SHA-256 do arquivo diverge do manifesto: {local_path}")
     event_date = data_corte or row["delivery_date"] or row["reference_date"]
     if not event_date:
         raise ValueError("data de corte ausente; informe --data-corte AAAA-MM-DD")
-
-    inferred_tickers, company_name = securities_for_company(
-        securities_path,
-        row["company_cnpj"],
-        event_date,
-    )
     tickers = [ticker.strip().upper() for ticker in (explicit_tickers or []) if ticker.strip()]
-    if not tickers:
-        tickers = inferred_tickers
-    tickers = list(dict.fromkeys(tickers))
-    version = int(row["version"]) if str(row["version"] or "").isdigit() else row["version"]
-
+    tickers = list(dict.fromkeys(tickers or securities_for_company(securities_path, row["company_cnpj"], event_date)))
     return {
+        "protocolo": row["protocol"],
+        "versao": int(row["version"]),
         "data_corte": event_date,
-        "documento": {
-            "protocolo": row["protocol"],
-            "versao": version,
-            "sha256": actual_sha256,
-            "companhia": {
-                "nome": company_name,
-                "codigo_cvm": row["cvm_code"],
-                "cnpj": row["company_cnpj"],
-            },
-            "categoria": row["category"],
-            "tipo": row["document_type"],
-            "assunto_declarado": row["subject"],
-            "data_entrega": row["delivery_date"],
-            "arquivo_origem": local_path,
-        },
-        "ativos_candidatos": [
-            {"ticker": ticker, "vigente_em": event_date}
-            for ticker in tickers
-        ],
-        "texto": extract_pdf_text(document_path),
+        "arquivo": row["local_path"],
+        "ativos_candidatos": [{"ticker": ticker, "vigente_em": event_date} for ticker in tickers],
     }
+
+
+def build_llm(args: argparse.Namespace) -> llm_config.ClienteOpenAI:
+    config = llm_config.carregar_config(args.config)
+    overrides = {
+        "base_url": args.endpoint,
+        "modelo": args.model,
+        "response_format": args.response_format,
+    }
+    config = dataclasses.replace(config, **{key: value for key, value in overrides.items() if value})
+    if config.modelo == UNCONFIGURED_MODEL:
+        raise ValueError(f"modelo não configurado em {args.config}: informe --model e --endpoint")
+    return llm_config.ClienteOpenAI(config)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command != "run":
         return 2
-    if args.input:
-        if args.ticker or args.data_corte:
-            raise ValueError("--ticker e --data-corte só podem ser usados com --document")
-        request = json.loads(args.input.read_text(encoding="utf-8"))
+    llm = build_llm(args)
+
+    if args.evidencias:
+        if not args.ticker:
+            raise ValueError("--evidencias exige ao menos um --ticker")
+        evidence = json.loads(args.evidencias.read_text(encoding="utf-8"))
+        candidates = [{"ticker": ticker.strip().upper(), "vigente_em": evidence.get("data_corte")} for ticker in args.ticker]
     else:
-        request = build_document_request(
-            args.document,
-            args.manifest,
-            args.securities,
+        request = resolve_document(
+            manifest_path=args.manifest,
+            securities_path=args.securities,
+            document_path=args.document,
+            protocol=args.protocolo,
+            version=args.versao,
             explicit_tickers=args.ticker,
             data_corte=args.data_corte,
         )
         write_json(args.output_dir / "input.json", request)
-        print(f"Documento:  {request['documento']['arquivo_origem']}")
-        print(f"Protocolo:  {request['documento']['protocolo']}")
+        print(f"Documento:  {request['arquivo']}")
+        print(f"Protocolo:  {request['protocolo']} v{request['versao']} (corte {request['data_corte']})")
         print(f"Ativos:     {', '.join(row['ticker'] for row in request['ativos_candidatos']) or 'não identificados'}")
-    document = request["documento"]
-    document.setdefault("sha256", hashlib.sha256(request["texto"].encode("utf-8")).hexdigest())
+        diagnostic: dict = {}
+        evidence = gerar_evidencias(
+            request["protocolo"],
+            request["versao"],
+            request["data_corte"],
+            llm=llm,
+            manifesto=args.manifest,
+            diagnostico=diagnostic,
+        )
+        write_json(args.output_dir / "evidencias-diagnostico.json", diagnostic)
+        candidates = request["ativos_candidatos"]
 
-    llm = OpenAICompatibleClient(base_url=args.endpoint, model=args.model)
-    evidence = EvidenceAgent(llm, args.taxonomy).run(request)
-    analysis = FinancialAnalysisAgent(llm, args.taxonomy).run(evidence, request.get("ativos_candidatos", []))
+    analysis = FinancialAnalysisAgent(llm).run(evidence, candidates)
 
     evidence_path = args.output_dir / "evidencias.json"
     analysis_path = args.output_dir / "analise-financeira.json"
@@ -217,6 +200,6 @@ def main(argv: list[str] | None = None) -> int:
     write_json(analysis_path, analysis)
     print(f"Evidências: {evidence_path}")
     print(f"Análise:    {analysis_path}")
-    print(f"Status:     evidências={evidence['status']} análise={analysis['status']}")
+    print(f"Status:     evidências={evidence.get('status')} análise={analysis['status']}")
     print(f"Decisão:    direção={analysis['direcao']} confiança={analysis['confianca']}")
     return 0 if analysis["status"] == "ok" else 1

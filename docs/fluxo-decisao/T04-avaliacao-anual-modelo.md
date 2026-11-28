@@ -140,7 +140,7 @@ Nenhum baseline pode usar o próprio período de teste para escolher parâmetros
     "modelo": "qwen3.5-0.8b",
     "prompt_hash": "...",
     "taxonomia": "cvm44_art2/1.0",
-    "analysis_schema_version": "0.1"
+    "analysis_schema_version": "0.2"
   },
   "evaluation_policy": {
     "horizons_days": [1, 5, 20, 60],

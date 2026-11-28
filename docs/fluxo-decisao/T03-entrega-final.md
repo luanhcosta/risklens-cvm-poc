@@ -14,7 +14,7 @@ Consolidar evidências, análise, decisão congelada e avaliação histórica em
 
 - [ ] Relacionar todos os registros pelo `decision_id`.
 - [ ] Expor separadamente a informação disponível na data do evento e o resultado observado depois.
-- [ ] Preservar citações por `segmento_id`.
+- [ ] Preservar citações pelo `id` da evidência (`ev1`…), com a `descricao` e os `segmentos[].trecho` literais.
 - [ ] Destacar o resultado do horizonte principal.
 - [ ] Apresentar os demais horizontes como resultados complementares.
 - [ ] Incluir limites, incertezas, avisos e qualidade dos preços.
@@ -35,7 +35,7 @@ Consolidar evidências, análise, decisão congelada e avaliação histórica em
     "data_corte": "2025-02-10",
     "classe": ["outro"],
     "resumo": "...",
-    "evidencias": ["p1.s1"]
+    "evidencias": ["ev1"]
   },
   "analysis": {
     "ativos_afetados": ["CSAN3"],
@@ -70,8 +70,8 @@ Consolidar evidências, análise, decisão congelada e avaliação histórica em
     "avisos": []
   },
   "traceability": {
-    "evidence_schema": "1.0",
-    "analysis_schema": "0.1",
+    "evidence_schema": "2.0",
+    "analysis_schema": "0.2",
     "decision_schema": "1.0",
     "evaluation_schema": "1.0"
   }

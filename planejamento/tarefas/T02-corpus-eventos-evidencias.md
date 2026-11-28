@@ -8,6 +8,10 @@
 
 Transformar documentos originais em eventos pesquisáveis e evidências rastreáveis, preservando publicação, versão, página, trecho e hash.
 
+## Estado atual
+
+O agente de evidências já está implementado em [`evidencias/`](../../evidencias/). O contrato de saída v2.0 está em [`poc/contratos/evidencias.md`](../../poc/contratos/evidencias.md), com o JSON Schema, os exemplos e a taxonomia [`taxonomia_evento.json`](../../poc/contratos/taxonomia_evento.json) no mesmo diretório. As decisões e medições estão em [`plano_evidencias.md`](../../poc/contratos/plano_evidencias.md). Esse contrato é a referência de evidência para todo o projeto; o agente de análise financeira ([`agents/`](../../agents/)) o consome diretamente.
+
 ## Trabalho
 
 - [ ] Validar arquivos e manifesto do IPE.

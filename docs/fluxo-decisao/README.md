@@ -2,7 +2,7 @@
 
 Este diretório descreve somente o fluxo posterior aos agentes de evidências e de análise financeira. Esses agentes são dependências externas a este plano e estão sendo implementados em paralelo.
 
-O contrato vigente da análise financeira é a entrada do fluxo. As referências antigas da POC a gerador de cenários, motor de impacto e agente verificador não criam tarefas adicionais aqui.
+O contrato vigente da análise financeira é a entrada do fluxo. A análise consome a saída do agente de evidências no contrato v2.0, definido em [`poc/contratos/evidencias.md`](../../poc/contratos/evidencias.md) e implementado em [`evidencias/`](../../evidencias/); a metodologia de evidências segue esse contrato. As referências antigas da POC a gerador de cenários, motor de impacto e agente verificador não criam tarefas adicionais aqui.
 
 ## Escopo
 
