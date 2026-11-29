@@ -5,9 +5,10 @@
   python -m decisao avaliar --decisao dec_...                                                  # T02
   python -m decisao entregar --decisao dec_... [--avaliacao eval_...]                          # T03
   python -m decisao relatorio --ano 2025 [--calibracao 2024] [--min-amostra 20] [--esperados protocolos.txt]  # T04
+  python -m decisao carteira --ano 2025 [--capital 100000] [--custo 0.001] [--aluguel 0.03]                    # T05
 
 Os registros vão para outputs/fluxo-decisao/ (append-only): validacoes/, decisoes/, avaliacoes/, entregas/,
-relatorios/ e entradas/.
+relatorios/, simulacoes/ e entradas/.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import json
 import sys
 from pathlib import Path
 
+from . import carteira as ct
 from .avaliador import avaliar_e_gravar
 from .entrega import EntregaIncompleta, entregar
 from .precos import PRECOS_PADRAO, carregar
@@ -99,6 +101,46 @@ def imprimir_relatorio(r: dict, registro: Registro) -> None:
     print(f"  arquivos: {registro.caminho('relatorio', r['report_id'])} (+ .csv)")
 
 
+def _brl(valor: float) -> str:
+    return f"R$ {valor:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+
+
+def imprimir_simulacao(sim: dict, registro: Registro) -> None:
+    ref = sim["referencias"]
+    print(f"Carteira:   {sim['simulation_id']} | {sim['ano']} | modelo={sim['model_version']['modelo']} "
+          f"| capital inicial {_brl(sim['config']['capital_inicial'])} | {ref['periodo']['inicio']} a {ref['periodo']['fim']}")
+    print(f"  {'estratégia':<38} {'patrimônio final':>18} {'retorno':>9} {'vs CDI':>8} {'vs Ibov':>8} "
+          f"{'drawdown':>9} {'Sharpe':>7} {'ops':>4} {'ganhos':>7} {'exposição':>9}")
+    for nome, valor, retorno in (("Ibovespa (compra e mantém)", ref["ibovespa_compra_e_mantem"]["patrimonio_final"],
+                                  ref["ibovespa_compra_e_mantem"]["retorno_total"]),
+                                 ("CDI", ref["cdi"]["patrimonio_final"], ref["cdi"]["retorno_total"])):
+        print(f"  {nome:<38} {_brl(valor):>18} {retorno:>+9.2%}")
+    for linha in sim["resumo"]:
+        taxa = linha["taxa_operacoes_vencedoras"]
+        sharpe = linha["sharpe_sobre_cdi"]
+        print(f"  {linha['estrategia']:<38} {_brl(linha['patrimonio_final']):>18} {linha['retorno_total']:>+9.2%} "
+              f"{linha['excesso_sobre_cdi']:>+8.2%} {linha['excesso_sobre_ibovespa']:>+8.2%} {linha['max_drawdown']:>+9.2%} "
+              f"{(f'{sharpe:.2f}' if sharpe is not None else '-'):>7} {linha['operacoes']:>4} "
+              f"{(f'{taxa:.0%}' if taxa is not None else '-'):>7} {linha['exposicao_media']:>9.1%}")
+    base = registro.caminho("simulacao", sim["simulation_id"])
+    print(f"  arquivos: {base} (+ -operacoes.csv e -patrimonio.csv)")
+
+
+def carteira(args, registro: Registro) -> list[dict]:
+    config = ct.ConfigCarteira(ano=args.ano, capital_inicial=args.capital, custo_operacao=args.custo,
+                               aluguel_anual=args.aluguel, seed=args.seed)
+    tickers = ct.tickers_do_ano(registro, args.ano)
+    if not tickers:
+        print(f"nenhuma decisão congelada com data_corte em {args.ano}")
+        return []
+    precos = carregar(args.precos, tickers=tickers, detalhado=True)
+    cdi, cdi_versao = ct.carregar_cdi(args.cdi)
+    simulacoes = ct.gerar_e_gravar(registro, precos, cdi, cdi_versao, config)
+    for sim in simulacoes:
+        imprimir_simulacao(sim, registro)
+    return simulacoes
+
+
 def _relatorio(args) -> int:
     esperados = ()
     if args.esperados:
@@ -113,6 +155,15 @@ def _relatorio(args) -> int:
     for r in relatorios:
         imprimir_relatorio(r, registro)
     return 0
+
+
+def adicionar_opcoes_carteira(parser: argparse.ArgumentParser, com_seed: bool = True) -> None:
+    parser.add_argument("--capital", type=float, default=100_000.0, help="patrimônio inicial em R$ (padrão: 100000)")
+    parser.add_argument("--custo", type=float, default=0.001, help="custo por operação (padrão: 0.001 = 0,10%%)")
+    parser.add_argument("--aluguel", type=float, default=0.03, help="aluguel anual das vendas a descoberto (0.03)")
+    parser.add_argument("--cdi", type=Path, default=ct.CDI_PADRAO, help="série diária do CDI (BCB SGS 12)")
+    if com_seed:
+        parser.add_argument("--seed", type=int, default=42, help="semente do baseline de sorteio")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -139,7 +190,13 @@ def main(argv: list[str] | None = None) -> int:
     rl.add_argument("--min-amostra", type=int, default=20)
     rl.add_argument("--seed", type=int, default=42)
     rl.add_argument("--esperados", type=Path, help="arquivo com um protocolo esperado por linha")
+    cr = sub.add_parser("carteira", help="simula a carteira que segue as decisões do ano (T05)")
+    cr.add_argument("--ano", type=int, required=True, help="ano de data_corte das decisões")
+    adicionar_opcoes_carteira(cr)
     args = ap.parse_args(argv)
+
+    if args.comando == "carteira":
+        return 0 if carteira(args, Registro(args.registro)) else 1
 
     if args.comando == "relatorio":
         return _relatorio(args)

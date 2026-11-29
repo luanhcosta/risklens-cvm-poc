@@ -18,9 +18,11 @@ flowchart TD
     R --> T04[T04 - Avaliação anual do modelo]
     D --> T04
     T04 --> M[ModelEvaluationReport]
+    D --> T05[T05 - Simulação de carteira]
+    T05 --> P[PortfolioSimulation]
 ```
 
-`FrozenDecision`, `EvaluationRecord` e `ModelEvaluationReport` são contratos produzidos pelas tasks, não novas tasks.
+`FrozenDecision`, `EvaluationRecord`, `ModelEvaluationReport` e `PortfolioSimulation` são contratos produzidos pelas tasks, não novas tasks.
 
 ## Backlog
 
@@ -30,6 +32,7 @@ flowchart TD
 | [T02](T02-avaliador-historico-precos.md) | Avaliar a decisão com preços posteriores | P0 | CONCLUÍDA | T01 e séries históricas | `EvaluationRecord` |
 | [T03](T03-entrega-final.md) | Consolidar a entrega auditável | P0 | CONCLUÍDA | T01 e T02 | `FinalRecord` |
 | [T04](T04-avaliacao-anual-modelo.md) | Agregar métricas anuais do modelo | P0 | CONCLUÍDA | T01 e T02 | `ModelEvaluationReport` |
+| [T05](T05-simulacao-carteira.md) | Simular a carteira que segue as decisões | P1 | CONCLUÍDA | T01, preços e CDI | `PortfolioSimulation` |
 
 ## Regras de integração
 
@@ -47,7 +50,7 @@ flowchart TD
 ### Um ano inteiro, de ponta a ponta
 
 ```bash
-# evidências -> análise -> T01 -> T02 -> T03 para cada documento do ano, e o relatório anual (T04) no fim
+# evidências -> análise -> T01 -> T02 -> T03 para cada documento do ano; no fim, relatório anual (T04) e carteira (T05)
 .venv/bin/python -m lote --ano 2018 --endpoint http://127.0.0.1:18081/v1 --model qwen3.5-0.8b
 
 # amostra para testar antes do ano inteiro
@@ -73,9 +76,12 @@ flowchart TD
 
 # 3. relatório anual agregado (T04), por ano de data_corte
 .venv/bin/python -m decisao relatorio --ano 2025 [--calibracao 2024] [--esperados protocolos.txt]
+
+# 4. simulação de carteira com R$ 100 mil seguindo as decisões do ano (T05)
+.venv/bin/python -m decisao carteira --ano 2025
 ```
 
-Registros append-only em `outputs/fluxo-decisao/`: `validacoes/`, `decisoes/`, `avaliacoes/`, `entregas/`, `relatorios/` (JSON + CSV) e `entradas/`. Implementação em [`decisao/`](../../decisao/).
+Registros append-only em `outputs/fluxo-decisao/`: `validacoes/`, `decisoes/`, `avaliacoes/`, `entregas/`, `relatorios/` (JSON + CSV), `simulacoes/` (JSON + CSVs) e `entradas/`. Implementação em [`decisao/`](../../decisao/).
 
 ## Ordem de execução
 
