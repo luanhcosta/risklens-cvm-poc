@@ -28,9 +28,14 @@ class BasePrecos:
     fonte: str
     benchmark: str
     avisos: list[str] = field(default_factory=list)
+    aberturas: dict[str, dict[str, float]] = field(default_factory=dict)        # Open ajustado (escala do Adj Close)
+    volumes: dict[str, dict[str, float]] = field(default_factory=dict)          # volume financeiro bruto (Volume × Close)
 
     def preco(self, ticker: str, data: str) -> float | None:
         return self.series.get(ticker, {}).get(data)
+
+    def abertura(self, ticker: str, data: str) -> float | None:
+        return self.aberturas.get(ticker, {}).get(data)
 
     def tem_ticker(self, ticker: str) -> bool:
         return ticker in self.series
@@ -45,20 +50,25 @@ def sha256_arquivo(caminho: Path) -> str:
 
 
 def carregar(caminho: Path = PRECOS_PADRAO, tickers: set[str] | None = None,
-             benchmark: str = BENCHMARK_PADRAO) -> BasePrecos:
+             benchmark: str = BENCHMARK_PADRAO, detalhado: bool = False) -> BasePrecos:
     """Lê o CSV longo uma vez, guardando só `tickers` (None = todos) e o benchmark.
 
     Linhas duplicadas (mesmo ticker e data) mantêm a primeira; preço ausente, não numérico ou não positivo é
-    descartado. Cada ocorrência vira um aviso agregado em `avisos`.
+    descartado. Cada ocorrência vira um aviso agregado em `avisos`. Com `detalhado`, guarda também a abertura
+    ajustada (Open × Adj Close / Close, para ficar na escala do Adj Close) e o volume financeiro (Volume × Close).
     """
     caminho = Path(caminho)
     alvo = None if tickers is None else set(tickers) | {benchmark}
     series: dict[str, dict[str, float]] = {}
+    aberturas: dict[str, dict[str, float]] = {}
+    volumes: dict[str, dict[str, float]] = {}
     duplicadas = invalidos = 0
     with caminho.open(encoding="utf-8", newline="") as arquivo:
         leitor = csv.reader(arquivo)
         cabecalho = next(leitor)
         i_ticker, i_data, i_preco = cabecalho.index("Ticker_B3"), cabecalho.index("Date"), cabecalho.index("Adj Close")
+        i_abertura, i_fechamento = cabecalho.index("Open"), cabecalho.index("Close")
+        i_volume = cabecalho.index("Volume")
         for linha in leitor:
             ticker = linha[i_ticker]
             if alvo is not None and ticker not in alvo:
@@ -76,6 +86,16 @@ def carregar(caminho: Path = PRECOS_PADRAO, tickers: set[str] | None = None,
                 duplicadas += 1
                 continue
             serie[linha[i_data]] = preco
+            if detalhado:
+                try:
+                    abertura, fechamento = float(linha[i_abertura]), float(linha[i_fechamento])
+                    if math.isfinite(abertura) and abertura > 0 and math.isfinite(fechamento) and fechamento > 0:
+                        aberturas.setdefault(ticker, {})[linha[i_data]] = abertura * preco / fechamento
+                    volume = float(linha[i_volume])
+                    if math.isfinite(volume) and volume >= 0 and math.isfinite(fechamento):
+                        volumes.setdefault(ticker, {})[linha[i_data]] = volume * fechamento
+                except (ValueError, IndexError):
+                    pass
     if benchmark not in series:
         raise ValueError(f"benchmark {benchmark} ausente em {caminho}")
     avisos = []
@@ -84,7 +104,7 @@ def carregar(caminho: Path = PRECOS_PADRAO, tickers: set[str] | None = None,
     if invalidos:
         avisos.append(f"{invalidos} linhas com preço ausente ou inválido ignoradas")
     return BasePrecos(series=series, calendario=sorted(series[benchmark]), versao=sha256_arquivo(caminho),
-                      fonte=str(caminho), benchmark=benchmark, avisos=avisos)
+                      fonte=str(caminho), benchmark=benchmark, avisos=avisos, aberturas=aberturas, volumes=volumes)
 
 
 # ---------------------------------------------------------------------------------------------- calendário
