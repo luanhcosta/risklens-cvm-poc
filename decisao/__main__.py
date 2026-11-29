@@ -72,40 +72,46 @@ def _entregar(decision_id: str, args, evaluation_id: str | None = None) -> dict:
     return final
 
 
+def imprimir_relatorio(r: dict, registro: Registro) -> None:
+    f, c, v = r["funnel"], r["coverage"], r["model_version"]
+    print(f"Relatório:  {r['report_id']} ({r['status']}) | modelo={v['modelo']} prompt={str(v['prompt_hash'])[:12]} "
+          f"preços={str(v['price_data_version'])[:12]}")
+    print(f"  funil: saídas={f['inference_outputs']} válidas={f['valid_analyses']} inválidas={f['invalid_analyses']} "
+          f"não acionáveis={f['not_actionable']} congeladas={f['frozen_decisions']} "
+          f"direcionais={f['directional_decisions']} abstenções={f['abstentions']}"
+          + (f" ausentes={f['missing_outputs']}" if f["missing_outputs"] is not None else ""))
+    print(f"  cobertura: congelamento={c['freezing']} direcional={c['directional']} preços={c['prices']} "
+          f"final={c['final']}")
+    for h in r["horizons"]:
+        ci = h["hit_rate_ci95"]
+        print(f"  D+{h['horizon_days']:<3} pontuadas={h['sample_size']:<4} acerto={h['hit_rate']} "
+              f"IC95=[{ci['low']}, {ci['high']}] anormal médio={h['abnormal_return']['mean']} "
+              f"assinado médio={h['signed_abnormal_return']['mean']}")
+    for b in r["baselines"]:
+        if b["status"] == "ok":
+            print(f"  baseline {b['baseline']:<18} D+{b['horizon_days']:<3} todas={b['on_all_complete']['hit_rate']} "
+                  f"(n={b['on_all_complete']['sample_size']})")
+    indisponiveis = {b["baseline"] for b in r["baselines"] if b["status"] != "ok"}
+    if indisponiveis:
+        print(f"  baselines indisponíveis (sem calibração): {', '.join(sorted(indisponiveis))}")
+    for aviso in r["data_quality"]["warnings"]:
+        print(f"  aviso: {aviso}")
+    print(f"  arquivos: {registro.caminho('relatorio', r['report_id'])} (+ .csv)")
+
+
 def _relatorio(args) -> int:
     esperados = ()
     if args.esperados:
         esperados = tuple(linha.strip() for linha in args.esperados.read_text(encoding="utf-8").splitlines() if linha.strip())
     config = ConfigRelatorio(ano=args.ano, min_sample_size=args.min_amostra, seed=args.seed,
                              anos_calibracao=tuple(args.calibracao or ()), esperados=esperados)
-    relatorios = gerar_e_gravar(Registro(args.registro), config)
+    registro = Registro(args.registro)
+    relatorios = gerar_e_gravar(registro, config)
     if not relatorios:
         print(f"nenhuma saída de inferência com data_corte em {args.ano}")
         return 1
     for r in relatorios:
-        f, c, v = r["funnel"], r["coverage"], r["model_version"]
-        print(f"Relatório:  {r['report_id']} ({r['status']}) | modelo={v['modelo']} prompt={str(v['prompt_hash'])[:12]} "
-              f"preços={str(v['price_data_version'])[:12]}")
-        print(f"  funil: saídas={f['inference_outputs']} válidas={f['valid_analyses']} inválidas={f['invalid_analyses']} "
-              f"não acionáveis={f['not_actionable']} congeladas={f['frozen_decisions']} "
-              f"direcionais={f['directional_decisions']} abstenções={f['abstentions']}")
-        print(f"  cobertura: congelamento={c['freezing']} direcional={c['directional']} preços={c['prices']} "
-              f"final={c['final']}")
-        for h in r["horizons"]:
-            ci = h["hit_rate_ci95"]
-            print(f"  D+{h['horizon_days']:<3} pontuadas={h['sample_size']:<4} acerto={h['hit_rate']} "
-                  f"IC95=[{ci['low']}, {ci['high']}] anormal médio={h['abnormal_return']['mean']} "
-                  f"assinado médio={h['signed_abnormal_return']['mean']}")
-        for b in r["baselines"]:
-            if b["status"] == "ok":
-                print(f"  baseline {b['baseline']:<18} D+{b['horizon_days']:<3} todas={b['on_all_complete']['hit_rate']} "
-                      f"(n={b['on_all_complete']['sample_size']})")
-        indisponiveis = {b["baseline"] for b in r["baselines"] if b["status"] != "ok"}
-        if indisponiveis:
-            print(f"  baselines indisponíveis (sem calibração): {', '.join(sorted(indisponiveis))}")
-        for aviso in r["data_quality"]["warnings"]:
-            print(f"  aviso: {aviso}")
-        print(f"  arquivos: {Registro(args.registro).caminho('relatorio', r['report_id'])} (+ .csv)")
+        imprimir_relatorio(r, registro)
     return 0
 
 
