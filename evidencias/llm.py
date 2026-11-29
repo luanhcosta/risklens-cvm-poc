@@ -26,9 +26,11 @@ class LLMErro(RuntimeError):
 
 
 class ClienteLLM(Protocol):
+    """`max_tokens` (opcional) limita a saída desta chamada, sem passar do teto da config. `ultimo_finish_reason`
+    (opcional) guarda por que a última resposta parou ("stop", "length"...): "length" = resposta cortada."""
     modelo: str
 
-    def completar(self, mensagens: list[dict], schema: dict | None = None) -> str: ...
+    def completar(self, mensagens: list[dict], schema: dict | None = None, max_tokens: int | None = None) -> str: ...
 
 
 @dataclass(frozen=True)
@@ -40,6 +42,8 @@ class ConfigLLM:
     temperatura: float = 0.0
     max_tokens: int = 4096
     response_format: str = "json_schema"  # json_schema | json_object | none
+    frequency_penalty: float | None = None  # padrão OpenAI; ajuda contra repetição (modelos pequenos)
+    extra_body: dict | None = None  # campos extras do servidor, ex.: {"repeat_penalty": 1.1} (llama.cpp)
 
 
 def carregar_config(caminho: Path = CONFIG_PADRAO) -> ConfigLLM:
@@ -55,10 +59,16 @@ class ClienteOpenAI:
     def __init__(self, config: ConfigLLM):
         self.config = config
         self.modelo = config.modelo
+        self.ultimo_finish_reason: str | None = None
 
-    def completar(self, mensagens: list[dict], schema: dict | None = None) -> str:
+    def completar(self, mensagens: list[dict], schema: dict | None = None, max_tokens: int | None = None) -> str:
         c = self.config
-        corpo = {"model": c.modelo, "messages": mensagens, "temperature": c.temperatura, "max_tokens": c.max_tokens}
+        limite = min(max_tokens, c.max_tokens) if max_tokens else c.max_tokens
+        corpo = {"model": c.modelo, "messages": mensagens, "temperature": c.temperatura, "max_tokens": limite}
+        if c.frequency_penalty is not None:
+            corpo["frequency_penalty"] = c.frequency_penalty
+        if c.extra_body:
+            corpo.update(c.extra_body)
         if schema is not None and c.response_format == "json_schema":
             corpo["response_format"] = {"type": "json_schema",
                                         "json_schema": {"name": "evidencias", "schema": schema, "strict": True}}
@@ -71,7 +81,9 @@ class ClienteOpenAI:
             resp = requests.post(f"{c.base_url.rstrip('/')}/chat/completions", headers=cabecalhos,
                                  data=json.dumps(corpo), timeout=c.timeout_s)
             resp.raise_for_status()
-            texto = resp.json()["choices"][0]["message"]["content"]
+            escolha = resp.json()["choices"][0]
+            texto = escolha["message"]["content"]
+            self.ultimo_finish_reason = escolha.get("finish_reason")
         except (requests.RequestException, KeyError, IndexError, ValueError) as exc:
             raise LLMErro(f"chamada ao LLM falhou: {exc}") from exc
         if not texto or not texto.strip():
@@ -81,15 +93,23 @@ class ClienteOpenAI:
 
 class LLMFalso:
     """Devolve respostas pré-definidas, em sequência (lista de str/dict) ou calculadas por uma função
-    `(mensagens, schema) -> str | dict`. Guarda as chamadas em `chamadas`."""
+    `(mensagens, schema) -> str | dict`. Guarda as chamadas em `chamadas` e o `max_tokens` pedido em cada uma em
+    `max_tokens_pedidos`. `finish_reasons` (opcional) define o `ultimo_finish_reason` de cada chamada, em ordem."""
 
-    def __init__(self, respostas: list | Callable, modelo: str = "llm-falso"):
+    def __init__(self, respostas: list | Callable, modelo: str = "llm-falso", finish_reasons: list | None = None):
         self.modelo = modelo
         self._respostas = respostas
+        self._finish_reasons = finish_reasons
         self.chamadas: list[tuple[list[dict], dict | None]] = []
+        self.max_tokens_pedidos: list[int | None] = []
+        self.ultimo_finish_reason: str | None = None
 
-    def completar(self, mensagens: list[dict], schema: dict | None = None) -> str:
+    def completar(self, mensagens: list[dict], schema: dict | None = None, max_tokens: int | None = None) -> str:
         self.chamadas.append((mensagens, schema))
+        self.max_tokens_pedidos.append(max_tokens)
+        i = len(self.chamadas) - 1
+        self.ultimo_finish_reason = (self._finish_reasons[i] if self._finish_reasons and i < len(self._finish_reasons)
+                                     else None)
         if callable(self._respostas):
             r = self._respostas(mensagens, schema)
         else:

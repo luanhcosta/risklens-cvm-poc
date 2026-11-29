@@ -1,4 +1,4 @@
-"""Valida o JSON Schema v2.0 do agente de evidências e os exemplos do contrato.
+"""Valida o JSON Schema v2.1 do agente de evidências e os exemplos do contrato.
 
 Testes offline: só leem poc/contratos/ e as fixtures de texto. Além do schema, checam as regras semânticas que o
 JSON Schema não expressa (offsets, descrição x trechos, valores, datas, lacunas, taxonomia).
@@ -40,7 +40,7 @@ class SchemaValidoTest(unittest.TestCase):
         Draft202012Validator.check_schema(SCHEMA)
 
     def test_versao(self):
-        self.assertEqual(SCHEMA["properties"]["schema_version"], {"const": "2.0"})
+        self.assertEqual(SCHEMA["properties"]["schema_version"], {"const": "2.1"})
 
     def test_existem_os_tres_exemplos(self):
         self.assertEqual({p.name for p in EXEMPLOS},
@@ -82,8 +82,8 @@ class ExemplosTest(unittest.TestCase):
     def test_evidencia_com_segmentos_de_paginas_diferentes_e_com_tabela(self):
         """Resultado líquido da Tenda: prosa na página 1 e a tabela na página 2, numa evidência só."""
         ev6 = next(e for e in exemplo("tenda")["evidencias"] if e["id"] == "ev6")
-        self.assertEqual([s["pagina"] for s in ev6["segmentos"]], [1, 2])
-        self.assertTrue(ev6["segmentos"][1]["trecho"].startswith("Limites de Resultado Líquido"))
+        self.assertEqual(sorted({s["pagina"] for s in ev6["segmentos"]}), [1, 2])
+        self.assertTrue(ev6["segmentos"][-1]["trecho"].startswith("Limites de Resultado Líquido"))      # a tabela, na p. 2
 
     def test_valores_so_os_da_propria_evidencia(self):
         """ev2 (margem da Tenda) não herda os números da Alea, que estão na mesma frase."""
@@ -156,10 +156,11 @@ class SchemaRejeitaTest(unittest.TestCase):
                 del saida["evidencias"][0][campo]
                 self.assertRejeita(saida)
 
-    def test_segmentos_nao_pode_ser_vazio_e_cada_um_tem_offsets_e_trecho(self):
+    def test_segmentos_pode_ser_vazio_e_cada_um_tem_offsets_e_trecho(self):
         saida = copy.deepcopy(self.base)
-        saida["evidencias"][0]["segmentos"] = []
-        self.assertRejeita(saida)
+        ev = saida["evidencias"][0]
+        ev["segmentos"], ev["valores"], ev["datas"] = [], [], []        # v2.1: descrição sem número nem data
+        self.assertEqual(erros_schema(saida), [])
         for campo in ("pagina", "char_inicio", "char_fim", "trecho"):
             saida = copy.deepcopy(self.base)
             del saida["evidencias"][0]["segmentos"][0][campo]
@@ -270,12 +271,12 @@ class SemanticaRejeitaTest(unittest.TestCase):
     def test_descricao_com_numero_que_nao_esta_nos_trechos(self):
         saida = copy.deepcopy(self.base)
         saida["evidencias"][1]["descricao"] += " Margem de 35,5%."
-        self.assertTrue(any("35,5" in e for e in erros_semanticos(saida)))
+        self.assertTrue(any("35,5" in e for e in erros_contra_paginas(saida, textos_paginas("tenda"))))   # número que não está no documento
 
     def test_descricao_com_data_que_nao_esta_nos_trechos(self):
         saida = copy.deepcopy(self.base)
         saida["evidencias"][0]["descricao"] += " Divulgado em 3 de março de 2020."
-        self.assertTrue(any("data" in e for e in erros_semanticos(saida)))
+        self.assertTrue(any("data" in e for e in erros_contra_paginas(saida, textos_paginas("tenda"))))
 
     def test_valor_fora_do_segmento_indicado(self):
         saida = copy.deepcopy(self.base)

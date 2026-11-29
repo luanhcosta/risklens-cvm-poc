@@ -2,16 +2,16 @@
 
 ```text
 documento IPE já baixado (PDF)
-    -> agente de evidências      evidencias/          contrato v2.0 (poc/contratos/evidencias.md)
+    -> agente de evidências      evidencias/          contrato v2.1 (poc/contratos/evidencias.md)
     -> agente de análise financeira   agents/financial.py   schema 0.2
     -> validador determinístico e fluxo de decisão (docs/fluxo-decisao/)
 ```
 
 - **Agente de evidências:** pacote [`evidencias/`](../evidencias/). O contrato, a metodologia e a taxonomia de eventos são os de [`poc/contratos/`](../poc/contratos/): [`evidencias.md`](../poc/contratos/evidencias.md), [`evidencias.schema.json`](../poc/contratos/evidencias.schema.json), [`taxonomia_evento.json`](../poc/contratos/taxonomia_evento.json) e [`plano_evidencias.md`](../poc/contratos/plano_evidencias.md).
-- **Agente de análise financeira:** [`financial.py`](financial.py). Consome a saída v2.0 do agente de evidências.
+- **Agente de análise financeira:** [`financial.py`](financial.py). Consome a saída v2.1 do agente de evidências.
 - **Orquestração:** [`pipeline.py`](pipeline.py). Resolve documento, data de corte e ativos candidatos, chama os dois agentes com o mesmo endpoint e grava os JSONs.
 
-## Como a análise lê as evidências (contrato v2.0)
+## Como a análise lê as evidências (contrato v2.1)
 
 - Valida a entrada com o JSON Schema e as regras semânticas do contrato (`evidencias.contrato`). Entrada v1.0 ou fora do contrato devolve `status = falha` sem chamar o LLM.
 - `status != ok` nas evidências vira `status = evidencia_insuficiente` e `evidencia_insuficiente = true`, com o `motivo_status` herdado.
@@ -19,7 +19,7 @@ documento IPE já baixado (PDF)
 - Toda citação é pelo `id` (`ev1`…). Ids inexistentes são descartados pelo código.
 - `evento.classe` é cópia de `evento_classe.codigos`; `grupo_severidade` vem do mapeamento `GROUPS`, que cobre todos os códigos da taxonomia.
 - Sem `impacto_declarado`, a direção é forçada para `indeterminado`. Com `sem_quantificacao` ou `sem_valor_financeiro`, o racional da severidade registra que a magnitude vem do motor.
-- `citacoes[]` traz, para cada evidência citada, os `segmentos` literais (página e offsets), para o validador e o gestor conferirem no original.
+- `citacoes[]` traz, para cada evidência citada, os `segmentos` de apoio (página e offsets), achados por código a partir dos números e das datas da descrição; **podem vir vazios** (descrição sem número nem data).
 - A resposta é pedida com um JSON Schema montado por chamada (ids `ev{n}` e tickers candidatos como enum), aplicado pelo servidor com `response_format: json_schema`. O código valida tudo de novo depois.
 - `evidencias_ref` registra `schema_version`, modelo e `prompt_hash` do agente de evidências.
 
@@ -64,7 +64,7 @@ Resultados em `--output-dir` (padrão `outputs/agents-demo/`):
 
 ```text
 input.json                     documento, data de corte e ativos candidatos
-evidencias.json                saída do agente de evidências (contrato v2.0)
+evidencias.json                saída do agente de evidências (contrato v2.1)
 evidencias-diagnostico.json    cobertura, rejeições e tentativas (log do harness, fora do contrato)
 analise-financeira.json        saída da análise (schema 0.2)
 ```
@@ -73,5 +73,5 @@ analise-financeira.json        saída da análise (schema 0.2)
 
 - OCR não está habilitado: PDF escaneado devolve `texto_insuficiente`.
 - Documentos acima de ~120 mil caracteres ficam fora da chamada única do agente de evidências e devolvem `falha`.
-- O Qwen3.5-0.8B é suficiente para validar a análise financeira, mas não o agente de evidências: em PDF real ele entra em repetição e estoura `max_tokens` na resposta v2.0, que devolve `falha`. A escolha do modelo segue o bake-off de [`plano_evidencias.md`](../poc/contratos/plano_evidencias.md).
+- O Qwen3.5-0.8B é suficiente para validar a análise financeira. No agente de evidências ele falhou na v2.0 (copiava frases inteiras nas âncoras e estourava `max_tokens`); a v2.1 tira as âncoras e limita a saída, mas **ainda não foi testada com esse modelo**. A escolha do modelo segue o bake-off de [`plano_evidencias.md`](../poc/contratos/plano_evidencias.md).
 - O validador determinístico (T01 de `docs/fluxo-decisao/`) ainda é uma etapa posterior.

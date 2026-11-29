@@ -1,4 +1,4 @@
-"""CLI da cadeia de agentes: documento IPE -> agente de evidências (contrato v2.0) -> agente de análise financeira.
+"""CLI da cadeia de agentes: documento IPE -> agente de evidências (contrato v2.1) -> agente de análise financeira.
 
 O agente de evidências é o pacote `evidencias/` (contrato em poc/contratos/evidencias.md). Este módulo só
 orquestra: resolve documento, data de corte e ativos candidatos, chama os dois agentes com o mesmo endpoint
@@ -33,7 +33,7 @@ def build_parser() -> argparse.ArgumentParser:
     source = run.add_mutually_exclusive_group(required=True)
     source.add_argument("--document", type=Path, help="PDF já baixado e registrado no manifesto IPE.")
     source.add_argument("--protocolo", help="Protocolo IPE já baixado (use com --versao).")
-    source.add_argument("--evidencias", type=Path, help="Saída pronta do agente de evidências (v2.0); roda só a análise.")
+    source.add_argument("--evidencias", type=Path, help="Saída pronta do agente de evidências (v2.1); roda só a análise.")
     run.add_argument("--versao", type=int, default=1, help="Versão do protocolo IPE (padrão: 1).")
     run.add_argument("--ticker", action="append", default=[], help="Ticker afetado; repetível. Obrigatório com --evidencias.")
     run.add_argument("--data-corte", help="Sobrescreve a data de corte do manifesto (AAAA-MM-DD).")

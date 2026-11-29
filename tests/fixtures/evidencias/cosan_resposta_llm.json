@@ -1,78 +1,43 @@
 {
- "evento_classe": {
-  "codigos": [
-   "outro"
-  ],
-  "descricao_outro": "Incêndio em planta de controlada sem paralisação declarada"
- },
- "evidencias": [
-  {
-   "papeis": [
-    "fato_evento"
-   ],
-   "descricao": "A Cosan informa o incêndio ocorrido em 08 de fevereiro de 2025 em parte da planta da sua controlada Moove Lubricants Holdings, localizada na Ilha do Governador, no Rio de Janeiro.",
-   "segmentos": [
-    {
-     "pagina": 1,
-     "inicio": "A COSAN S.A. (B3: CSAN3; NYSE: CSAN) (“Cosan”",
-     "fim": "na Ilha do Governador – Rio de Janeiro."
-    }
-   ]
+  "evento_classe": {
+    "codigos": [
+      "outro"
+    ],
+    "descricao_outro": "Incêndio em planta de controlada sem paralisação declarada"
   },
-  {
-   "papeis": [
-    "impacto_declarado",
-    "mitigacao"
-   ],
-   "descricao": "O fogo atingiu parte da área produtiva e de salas administrativas que não estavam operantes no dia, e o combate ao fogo já foi finalizado pelo Corpo de Bombeiros.",
-   "segmentos": [
+  "evidencias": [
     {
-     "pagina": 1,
-     "inicio": "O combate ao fogo que atingiu parte da",
-     "fim": "dia, já foi finalizado pelo Corpo de Bombeiros."
-    }
-   ]
-  },
-  {
-   "papeis": [
-    "impacto_declarado"
-   ],
-   "descricao": "A infraestrutura logística, a extensa área de tancagem e os armazéns não foram afetados.",
-   "segmentos": [
+      "papeis": [
+        "fato_evento"
+      ],
+      "descricao": "A Cosan informa o incêndio ocorrido em 08 de fevereiro de 2025 em parte da planta da sua controlada Moove Lubricants Holdings, localizada na Ilha do Governador, no Rio de Janeiro."
+    },
     {
-     "pagina": 1,
-     "inicio": "A infraestrutura logística, extensa área de tancagem e",
-     "fim": "área de tancagem e armazéns não foram afetados."
-    }
-   ]
-  },
-  {
-   "papeis": [
-    "mitigacao",
-    "impacto_declarado"
-   ],
-   "descricao": "Não há vítimas e todas as medidas de contenção para minimizar os impactos, inclusive ambientais, sociais e financeiros, foram adotadas.",
-   "segmentos": [
+      "papeis": [
+        "impacto_declarado",
+        "mitigacao"
+      ],
+      "descricao": "O fogo atingiu parte da área produtiva e de salas administrativas que não estavam operantes no dia, e o combate ao fogo já foi finalizado pelo Corpo de Bombeiros."
+    },
     {
-     "pagina": 1,
-     "inicio": "Não há vítimas e todas as medidas de",
-     "fim": "impactos, inclusive ambientais, sociais e financeiros foram adotadas."
-    }
-   ]
-  },
-  {
-   "papeis": [
-    "mitigacao",
-    "condicao_ou_incerteza"
-   ],
-   "descricao": "Um plano de contingência para avaliar e mitigar os eventuais impactos ao atendimento aos clientes da Moove já está em curso.",
-   "segmentos": [
+      "papeis": [
+        "impacto_declarado"
+      ],
+      "descricao": "A infraestrutura logística, a extensa área de tancagem e os armazéns não foram afetados."
+    },
     {
-     "pagina": 1,
-     "inicio": "Um plano de contingência visando a avaliação e",
-     "fim": "aos clientes da Moove já está em curso."
+      "papeis": [
+        "mitigacao",
+        "impacto_declarado"
+      ],
+      "descricao": "Não há vítimas e todas as medidas de contenção para minimizar os impactos, inclusive ambientais, sociais e financeiros, foram adotadas."
+    },
+    {
+      "papeis": [
+        "mitigacao",
+        "condicao_ou_incerteza"
+      ],
+      "descricao": "Um plano de contingência para avaliar e mitigar os eventuais impactos ao atendimento aos clientes da Moove já está em curso."
     }
-   ]
-  }
- ]
+  ]
 }

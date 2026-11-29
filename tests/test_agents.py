@@ -1,4 +1,4 @@
-"""Testes offline da cadeia evidências (contrato v2.0) -> análise financeira. LLM sempre falso."""
+"""Testes offline da cadeia evidências (contrato v2.x) -> análise financeira. LLM sempre falso."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from pathlib import Path
 
 from agents.financial import GROUPS, FinancialAnalysisAgent, parse_json_object
 from agents.pipeline import build_llm, build_parser, resolve_document
+from evidencias import SCHEMA_VERSION as EVIDENCE_SCHEMA_VERSION
 from evidencias import llm, pipeline, taxonomia as tax
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,7 +62,7 @@ class FinancialAgentContractV2Tests(unittest.TestCase):
                 self.assertEqual(analysis["evento"]["classe"], evidence["evento_classe"]["codigos"])
                 self.assertEqual(analysis["evento"]["classe_taxonomia"], evidence["evento_classe"]["taxonomia"])
                 self.assertEqual(analysis["documento_ref"]["protocolo"], evidence["documento"]["protocolo"])
-                self.assertEqual(analysis["evidencias_ref"]["schema_version"], "2.0")
+                self.assertEqual(analysis["evidencias_ref"]["schema_version"], EVIDENCE_SCHEMA_VERSION)
                 # só ids v2.0 existentes sobrevivem; refs v1.0 e inventadas são descartadas
                 self.assertEqual(analysis["evento"]["evidencias"], [evidence["evidencias"][0]["id"]])
                 self.assertEqual(len(analysis["afirmacoes"]), 1)
@@ -103,7 +104,7 @@ class FinancialAgentContractV2Tests(unittest.TestCase):
         evidence["schema_version"] = "1.0"
         analysis, fake = self.run_agent(evidence, "CSAN3", [])
         self.assertEqual(analysis["status"], "falha")
-        self.assertIn("2.0", analysis["motivo_status"])
+        self.assertIn(EVIDENCE_SCHEMA_VERSION, analysis["motivo_status"])
         self.assertEqual(fake.chamadas, [])
 
     def test_rejects_bundle_outside_contract(self):

@@ -1,18 +1,18 @@
 {
-  "schema_version": "2.0",
+  "schema_version": "2.1",
   "status": "ok",
   "motivo_status": null,
   "data_corte": "2025-08-07",
   "modo": "completo",
   "agente": {
     "modelo": "referencia-manual-claude-sonnet-5-5",
-    "prompt_hash": "e17c2cb3b7ba692e1f663c002071cb3af4ea0d60936d15b5d1e49813e919193e",
+    "prompt_hash": "657cd5492722d2cb7b2814e381dfaa09998037428601bca019ee60849c24703f",
     "extracao": "poppler-pdftotext",
     "ocr_aplicado": false,
     "duracao_ms": {
-      "extracao": 33,
-      "llm": 9,
-      "verificacao": 2
+      "extracao": 41,
+      "llm": 8,
+      "verificacao": 1
     }
   },
   "documento": {
@@ -69,14 +69,8 @@
         {
           "pagina": 1,
           "char_inicio": 715,
-          "char_fim": 792,
-          "trecho": "Nesse contexto, apresentamos às seguintes projeções para o exercício de 2025:"
-        },
-        {
-          "pagina": 1,
-          "char_inicio": 793,
           "char_fim": 1208,
-          "trecho": "Em relação a Margem Bruta Ajustada, entendida como a razão entre o resultado bruto do exercício e a receita líquida consolidada do exercício, anteriormente estimava-se uma oscilação entre o mínimo de 34,0% (trinta e quatro por cento) e o máximo de 36,0% (trinta e seis por cento) para o segmento Tenda, e entre o mínimo de 20,0% (vinte por cento) e o máximo de 24,0% (vinte e quatro por cento) para o segmento Alea."
+          "trecho": "Nesse contexto, apresentamos às seguintes projeções para o exercício de 2025: Em relação a Margem Bruta Ajustada, entendida como a razão entre o resultado bruto do exercício e a receita líquida consolidada do exercício, anteriormente estimava-se uma oscilação entre o mínimo de 34,0% (trinta e quatro por cento) e o máximo de 36,0% (trinta e seis por cento) para o segmento Tenda, e entre o mínimo de 20,0% (vinte por cento) e o máximo de 24,0% (vinte e quatro por cento) para o segmento Alea."
         },
         {
           "pagina": 1,
@@ -99,7 +93,7 @@
           "moeda": null,
           "qualificador": "faixa",
           "numero_max": 36,
-          "segmento": 1,
+          "segmento": 0,
           "explicito": true
         },
         {
@@ -109,7 +103,7 @@
           "moeda": null,
           "qualificador": "faixa",
           "numero_max": 37,
-          "segmento": 2,
+          "segmento": 1,
           "explicito": true
         },
         {
@@ -118,7 +112,7 @@
           "numero": 36.6,
           "moeda": null,
           "qualificador": "exato",
-          "segmento": 3,
+          "segmento": 2,
           "explicito": false
         }
       ],
@@ -135,14 +129,8 @@
         {
           "pagina": 1,
           "char_inicio": 715,
-          "char_fim": 792,
-          "trecho": "Nesse contexto, apresentamos às seguintes projeções para o exercício de 2025:"
-        },
-        {
-          "pagina": 1,
-          "char_inicio": 793,
           "char_fim": 1208,
-          "trecho": "Em relação a Margem Bruta Ajustada, entendida como a razão entre o resultado bruto do exercício e a receita líquida consolidada do exercício, anteriormente estimava-se uma oscilação entre o mínimo de 34,0% (trinta e quatro por cento) e o máximo de 36,0% (trinta e seis por cento) para o segmento Tenda, e entre o mínimo de 20,0% (vinte por cento) e o máximo de 24,0% (vinte e quatro por cento) para o segmento Alea."
+          "trecho": "Nesse contexto, apresentamos às seguintes projeções para o exercício de 2025: Em relação a Margem Bruta Ajustada, entendida como a razão entre o resultado bruto do exercício e a receita líquida consolidada do exercício, anteriormente estimava-se uma oscilação entre o mínimo de 34,0% (trinta e quatro por cento) e o máximo de 36,0% (trinta e seis por cento) para o segmento Tenda, e entre o mínimo de 20,0% (vinte por cento) e o máximo de 24,0% (vinte e quatro por cento) para o segmento Alea."
         },
         {
           "pagina": 1,
@@ -165,7 +153,7 @@
           "moeda": null,
           "qualificador": "faixa",
           "numero_max": 24,
-          "segmento": 1,
+          "segmento": 0,
           "explicito": true
         },
         {
@@ -175,7 +163,7 @@
           "moeda": null,
           "qualificador": "faixa",
           "numero_max": 10,
-          "segmento": 2,
+          "segmento": 1,
           "explicito": true
         },
         {
@@ -184,7 +172,7 @@
           "numero": 5.5,
           "moeda": null,
           "qualificador": "exato",
-          "segmento": 3,
+          "segmento": 2,
           "explicito": false
         }
       ],
@@ -201,14 +189,20 @@
         {
           "pagina": 1,
           "char_inicio": 715,
-          "char_fim": 792,
-          "trecho": "Nesse contexto, apresentamos às seguintes projeções para o exercício de 2025:"
+          "char_fim": 1208,
+          "trecho": "Nesse contexto, apresentamos às seguintes projeções para o exercício de 2025: Em relação a Margem Bruta Ajustada, entendida como a razão entre o resultado bruto do exercício e a receita líquida consolidada do exercício, anteriormente estimava-se uma oscilação entre o mínimo de 34,0% (trinta e quatro por cento) e o máximo de 36,0% (trinta e seis por cento) para o segmento Tenda, e entre o mínimo de 20,0% (vinte por cento) e o máximo de 24,0% (vinte e quatro por cento) para o segmento Alea."
         },
         {
           "pagina": 1,
           "char_inicio": 1601,
+          "char_fim": 2016,
+          "trecho": "No que tange às Vendas Líquidas, definidas como o resultado da subtração entre as vendas brutas do exercício e os distratos realizados do exercício, ajustados todos os valores à participação societária da Tenda, anteriormente se estimava uma oscilação entre o mínimo de R$ 3.800,0 milhões e o máximo de R$ 4.000,0 milhões, e para Alea uma oscilação entre o mínimo de R$ 700,0 milhões e o máximo de R$ 800,0 milhões."
+        },
+        {
+          "pagina": 1,
+          "char_inicio": 2017,
           "char_fim": 2244,
-          "trecho": "No que tange às Vendas Líquidas, definidas como o resultado da subtração entre as vendas brutas do exercício e os distratos realizados do exercício, ajustados todos os valores à participação societária da Tenda, anteriormente se estimava uma oscilação entre o mínimo de R$ 3.800,0 milhões e o máximo de R$ 4.000,0 milhões, e para Alea uma oscilação entre o mínimo de R$ 700,0 milhões e o máximo de R$ 800,0 milhões. Com a atualização das projeções, atualmente se estima uma oscilação entre o mínimo de R$ 4.100,0 milhões e o máximo de R$ 4.300,0 milhões para o segmento Tenda, enquanto para o segmento Alea não houve alteração neste indicador."
+          "trecho": "Com a atualização das projeções, atualmente se estima uma oscilação entre o mínimo de R$ 4.100,0 milhões e o máximo de R$ 4.300,0 milhões para o segmento Tenda, enquanto para o segmento Alea não houve alteração neste indicador."
         },
         {
           "pagina": 1,
@@ -235,7 +229,7 @@
           "moeda": "BRL",
           "qualificador": "faixa",
           "numero_max": 4300000000,
-          "segmento": 1,
+          "segmento": 2,
           "explicito": true
         },
         {
@@ -244,7 +238,7 @@
           "numero": 2039800000,
           "moeda": "BRL",
           "qualificador": "exato",
-          "segmento": 2,
+          "segmento": 3,
           "explicito": false
         }
       ],
@@ -261,14 +255,14 @@
         {
           "pagina": 1,
           "char_inicio": 715,
-          "char_fim": 792,
-          "trecho": "Nesse contexto, apresentamos às seguintes projeções para o exercício de 2025:"
+          "char_fim": 1208,
+          "trecho": "Nesse contexto, apresentamos às seguintes projeções para o exercício de 2025: Em relação a Margem Bruta Ajustada, entendida como a razão entre o resultado bruto do exercício e a receita líquida consolidada do exercício, anteriormente estimava-se uma oscilação entre o mínimo de 34,0% (trinta e quatro por cento) e o máximo de 36,0% (trinta e seis por cento) para o segmento Tenda, e entre o mínimo de 20,0% (vinte por cento) e o máximo de 24,0% (vinte e quatro por cento) para o segmento Alea."
         },
         {
           "pagina": 1,
           "char_inicio": 1601,
-          "char_fim": 2244,
-          "trecho": "No que tange às Vendas Líquidas, definidas como o resultado da subtração entre as vendas brutas do exercício e os distratos realizados do exercício, ajustados todos os valores à participação societária da Tenda, anteriormente se estimava uma oscilação entre o mínimo de R$ 3.800,0 milhões e o máximo de R$ 4.000,0 milhões, e para Alea uma oscilação entre o mínimo de R$ 700,0 milhões e o máximo de R$ 800,0 milhões. Com a atualização das projeções, atualmente se estima uma oscilação entre o mínimo de R$ 4.100,0 milhões e o máximo de R$ 4.300,0 milhões para o segmento Tenda, enquanto para o segmento Alea não houve alteração neste indicador."
+          "char_fim": 2016,
+          "trecho": "No que tange às Vendas Líquidas, definidas como o resultado da subtração entre as vendas brutas do exercício e os distratos realizados do exercício, ajustados todos os valores à participação societária da Tenda, anteriormente se estimava uma oscilação entre o mínimo de R$ 3.800,0 milhões e o máximo de R$ 4.000,0 milhões, e para Alea uma oscilação entre o mínimo de R$ 700,0 milhões e o máximo de R$ 800,0 milhões."
         },
         {
           "pagina": 1,
@@ -310,9 +304,21 @@
       "segmentos": [
         {
           "pagina": 1,
+          "char_inicio": 715,
+          "char_fim": 1208,
+          "trecho": "Nesse contexto, apresentamos às seguintes projeções para o exercício de 2025: Em relação a Margem Bruta Ajustada, entendida como a razão entre o resultado bruto do exercício e a receita líquida consolidada do exercício, anteriormente estimava-se uma oscilação entre o mínimo de 34,0% (trinta e quatro por cento) e o máximo de 36,0% (trinta e seis por cento) para o segmento Tenda, e entre o mínimo de 20,0% (vinte por cento) e o máximo de 24,0% (vinte e quatro por cento) para o segmento Alea."
+        },
+        {
+          "pagina": 1,
           "char_inicio": 2432,
-          "char_fim": 3310,
-          "trecho": "Por fim, para o Resultado Líquido, entendido como o lucro ou prejuízo apurado no exercício, após a dedução de todas as despesas operacionais, financeiras e tributárias, estimava-se uma oscilação entre o mínimo de R$ 360,0 milhões e o máximo de R$ 380,0 milhões para o segmento Tenda, e entre o mínimo de zero e o máximo de R$ 20,0 milhões para o segmento Alea. Considerando as mudanças das projeções, a atualização agora considera o Resultado Líquido do Consolidado, e os limites passam a oscilar entre o mínimo de R$ 360,0 milhões e o máximo de R$ 400,0 milhões. Esses efeitos combinados não mudam nossa expectativa de lucro do ano, no entanto, optamos por unificar o guidance de lucro desses segmentos, sem alterar a combinação anterior, que permanece entre R$ 360 e R$ 400 milhões de lucro em 2025, excluindo resultados de operações de swap atualmente detidas pela Companhia."
+          "char_fim": 2792,
+          "trecho": "Por fim, para o Resultado Líquido, entendido como o lucro ou prejuízo apurado no exercício, após a dedução de todas as despesas operacionais, financeiras e tributárias, estimava-se uma oscilação entre o mínimo de R$ 360,0 milhões e o máximo de R$ 380,0 milhões para o segmento Tenda, e entre o mínimo de zero e o máximo de R$ 20,0 milhões para o segmento Alea."
+        },
+        {
+          "pagina": 1,
+          "char_inicio": 2793,
+          "char_fim": 2995,
+          "trecho": "Considerando as mudanças das projeções, a atualização agora considera o Resultado Líquido do Consolidado, e os limites passam a oscilar entre o mínimo de R$ 360,0 milhões e o máximo de R$ 400,0 milhões."
         },
         {
           "pagina": 2,
@@ -329,7 +335,7 @@
           "moeda": "BRL",
           "qualificador": "faixa",
           "numero_max": 380000000,
-          "segmento": 0,
+          "segmento": 1,
           "explicito": true
         },
         {
@@ -338,7 +344,7 @@
           "numero": 20000000,
           "moeda": "BRL",
           "qualificador": "exato",
-          "segmento": 0,
+          "segmento": 1,
           "explicito": true
         },
         {
@@ -348,7 +354,7 @@
           "moeda": "BRL",
           "qualificador": "faixa",
           "numero_max": 400000000,
-          "segmento": 0,
+          "segmento": 2,
           "explicito": true
         },
         {
@@ -357,7 +363,7 @@
           "numero": 334800000,
           "moeda": "BRL",
           "qualificador": "exato",
-          "segmento": 1,
+          "segmento": 3,
           "explicito": false
         },
         {
@@ -366,7 +372,7 @@
           "numero": 289400000,
           "moeda": "BRL",
           "qualificador": "exato",
-          "segmento": 1,
+          "segmento": 3,
           "explicito": false
         }
       ],
@@ -379,14 +385,7 @@
         "condicao_ou_incerteza"
       ],
       "descricao": "As estimativas e projeções estão sujeitas a diversos riscos e incertezas e dependem das condições de mercado, do desempenho da economia brasileira e de outros fatores, podendo ser objeto de revisão.",
-      "segmentos": [
-        {
-          "pagina": 2,
-          "char_inicio": 273,
-          "char_fim": 783,
-          "trecho": "As estimativas e projeções supramencionadas estão sujeitas a diversos riscos e incertezas, fundamentando-se nas informações atualmente disponíveis. Conforme exposto, estas projeções dependem substancialmente das condições de mercado, do desempenho da economia brasileira, dos setores de negócios em que a Companhia atua e dos mercados internacionais, estando, por conseguinte, passíveis de modificações. Em face de alterações substanciais nestes fatores, as projeções mencionadas poderão ser objeto de revisão."
-        }
-      ],
+      "segmentos": [],
       "valores": [],
       "datas": [],
       "verificada_no_original": true
