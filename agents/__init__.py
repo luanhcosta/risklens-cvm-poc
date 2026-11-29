@@ -1,5 +1,5 @@
-"""Agentes do RiskLens CVM. O agente de evidências é o pacote `evidencias/` (contrato v2.0)."""
+"""Cadeia de agentes do RiskLens CVM: evidências (`evidencias/`) -> análise financeira (`analise/` + LLM)."""
 
-from agents.financial import FinancialAnalysisAgent
+from agents.financial import LlmAnalyzer, analisar_evidencias
 
-__all__ = ["FinancialAnalysisAgent"]
+__all__ = ["LlmAnalyzer", "analisar_evidencias"]

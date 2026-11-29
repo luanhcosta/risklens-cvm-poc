@@ -12,7 +12,7 @@ Validar a saída do agente de análise financeira contra os dados de origem e, q
 
 ## Entradas
 
-- contrato vigente do agente de análise financeira;
+- contrato vigente do agente de análise financeira ([`analise-financeira.md`](../../analise-financeira.md) e [`analise_financeira.schema.json`](../../poc/contratos/analise_financeira.schema.json)), conferido com `analise.contrato.validar`;
 - saída do agente de evidências no contrato v2.0 ([`poc/contratos/evidencias.md`](../../poc/contratos/evidencias.md));
 - `taxonomia_evento.json` na versão informada pelo evento;
 - universo de ativos vigente em `data_corte`;
@@ -24,8 +24,8 @@ Validar a saída do agente de análise financeira contra os dados de origem e, q
 - [ ] Validar schema, tipos, enums, datas e campos obrigatórios.
 - [ ] Comparar `documento_ref` com o documento recebido do agente de evidências.
 - [ ] Garantir que `evento.classe` seja pass-through de `evento_classe.codigos`.
-- [ ] Recalcular `grupo_severidade` e `grupos_secundarios` pela taxonomia.
-- [ ] Confirmar que todas as referências `ev{n}` existem nas evidências e que `citacoes[].segmentos` são idênticos aos `segmentos` da evidência citada.
+- [ ] Recalcular `grupo_severidade` e `grupos_secundarios` com `analise.regras.grupo_severidade`.
+- [ ] Confirmar que todas as referências `ev{n}` existem nas evidências e recuperar os `segmentos[].trecho` literais de cada evidência citada na saída do agente de evidências.
 - [ ] Confirmar que os tickers pertencem a `ativos_candidatos` e estavam vigentes em `data_corte`.
 - [ ] Validar a coerência de `severidade_base.fonte` e `severidade_base.razao`.
 - [ ] Recalcular `severidade_base.razao.valor` quando a fonte for quantitativa ou mista.

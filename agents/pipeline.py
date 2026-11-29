@@ -1,8 +1,9 @@
 """CLI da cadeia de agentes: documento IPE -> agente de evidências (contrato v2.0) -> agente de análise financeira.
 
-O agente de evidências é o pacote `evidencias/` (contrato em poc/contratos/evidencias.md). Este módulo só
-orquestra: resolve documento, data de corte e ativos candidatos, chama os dois agentes com o mesmo endpoint
-OpenAI-compatible e grava os JSONs auditáveis.
+O agente de evidências é o pacote `evidencias/` (contrato em poc/contratos/evidencias.md). A análise segue o
+contrato e as regras de `analise/` (analise-financeira.md), com a interpretação feita por LLM
+(`agents/financial.py`). Este módulo só orquestra: resolve documento, data de corte e ativos candidatos, chama
+as duas etapas com o mesmo endpoint OpenAI-compatible, valida a saída da análise e grava os JSONs auditáveis.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from pathlib import Path
 from evidencias import llm as llm_config
 from evidencias.pipeline import gerar_evidencias
 
-from agents.financial import FinancialAnalysisAgent
+from agents.financial import analisar_evidencias
 
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
@@ -165,7 +166,7 @@ def main(argv: list[str] | None = None) -> int:
         if not args.ticker:
             raise ValueError("--evidencias exige ao menos um --ticker")
         evidence = json.loads(args.evidencias.read_text(encoding="utf-8"))
-        candidates = [{"ticker": ticker.strip().upper(), "vigente_em": evidence.get("data_corte")} for ticker in args.ticker]
+        tickers = list(dict.fromkeys(ticker.strip().upper() for ticker in args.ticker if ticker.strip()))
     else:
         request = resolve_document(
             manifest_path=args.manifest,
@@ -190,9 +191,9 @@ def main(argv: list[str] | None = None) -> int:
             diagnostico=diagnostic,
         )
         write_json(args.output_dir / "evidencias-diagnostico.json", diagnostic)
-        candidates = request["ativos_candidatos"]
+        tickers = [row["ticker"] for row in request["ativos_candidatos"]]
 
-    analysis = FinancialAnalysisAgent(llm).run(evidence, candidates)
+    analysis, contract_errors = analisar_evidencias(evidence, tickers, llm)
 
     evidence_path = args.output_dir / "evidencias.json"
     analysis_path = args.output_dir / "analise-financeira.json"
@@ -201,5 +202,11 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Evidências: {evidence_path}")
     print(f"Análise:    {analysis_path}")
     print(f"Status:     evidências={evidence.get('status')} análise={analysis['status']}")
-    print(f"Decisão:    direção={analysis['direcao']} confiança={analysis['confianca']}")
+    print(f"Decisão:    direção={analysis['direcao']} severidade={analysis['severidade_sugerida']} "
+          f"confiança={analysis['confianca']} horizonte={analysis['horizonte_dias_sugerido']}d")
+    if contract_errors:
+        print("Contrato:   a análise viola analise_financeira.schema.json:")
+        for error in contract_errors:
+            print(f"  - {error}")
+        return 1
     return 0 if analysis["status"] == "ok" else 1
