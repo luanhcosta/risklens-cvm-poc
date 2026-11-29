@@ -297,6 +297,18 @@ def _baselines(obs: list[dict], calibracao: list[dict], config: ConfigRelatorio)
 
 
 # ------------------------------------------------------------------------------------------------ relatório
+def _politica_de_precos(politica: dict) -> dict:
+    """A política que define os preços usados (regra da base, tipo de preço, benchmark, calendário). Regras de
+    medidas acrescentadas por versões novas do avaliador não separam relatórios: a avaliação mais nova substitui a
+    anterior da mesma decisão com os mesmos preços."""
+    return {k: v for k, v in politica.items() if k != "operable_entry_rule"}
+
+
+def _mais_nova(a: dict, b: dict) -> bool:
+    versao = lambda x: tuple(int(p) for p in x["provenance"].get("evaluator_version", "1.0").split("."))
+    return (versao(a), a["evaluated_at"]) > (versao(b), b["evaluated_at"])
+
+
 def _selecionar(registro: Registro, config: ConfigRelatorio) -> dict:
     """Agrupa as saídas do ano pela parte de modelo da chave; dentro dela, uma saída por documento (a mais
     recente) e, para cada decisão, uma avaliação por versão de preços (a mais recente)."""
@@ -310,9 +322,9 @@ def _selecionar(registro: Registro, config: ConfigRelatorio) -> dict:
             por_documento[chave] = v
     avaliacoes = defaultdict(dict)
     for a in registro.listar("avaliacao"):
-        versao = (json_canonico(a["price_policy"]), a["provenance"]["price_data_version"])
+        versao = (json_canonico(_politica_de_precos(a["price_policy"])), a["provenance"]["price_data_version"])
         atual = avaliacoes[a["decision_id"]].get(versao)
-        if atual is None or a["evaluated_at"] > atual["evaluated_at"]:
+        if atual is None or _mais_nova(a, atual):
             avaliacoes[a["decision_id"]][versao] = a
     grupos = defaultdict(lambda: {"saidas": [], "decisoes": []})
     for (parte, _), v in sorted(por_documento.items(), key=lambda item: item[1]["report_id"]):

@@ -208,6 +208,21 @@ class RelatorioTests(Base):
         self.assertEqual((par["n"], par["event_hit_rate"], par["event_correct_operable_incorrect"]), (3, 1.0, 2))
         self.assertAlmostEqual(par["difference"], 2 / 3, places=6)
 
+    def test_avaliacao_nova_substitui_a_antiga_dos_mesmos_precos(self):
+        decision_id = self.s.caso(direcao="positivo", retornos={5: 0.05})            # avaliador 1.0, sem operável
+        antiga = self.registro.listar("avaliacao")[0]
+        nova = json.loads(json.dumps(antiga))
+        nova.update({"evaluation_id": "eval_nova", "evaluated_at": "2026-11-30T00:00:00Z"})
+        nova["price_policy"]["operable_entry_rule"] = "next_trading_day_open"
+        nova["provenance"]["evaluator_version"] = "1.1"
+        for r in nova["assets"][0]["results"]:
+            r["operable"] = {"status": "complete", "abnormal_return": -0.01, "direction_result": "incorrect"}
+        self.registro.gravar("avaliacao", "eval_nova", nova)
+        [relatorio] = gerar(self.registro, ConfigRelatorio(ano=2025), AGORA)
+        self.assertEqual({o["evaluation_id"] for o in relatorio["observations_index"]}, {"eval_nova"})
+        self.assertEqual(relatorio["horizons"][1]["operable"]["sample_size"], 1)
+        self.assertEqual(decision_id, relatorio["observations_index"][0]["decision_id"])
+
     def test_baselines_operaveis_calibrados_na_medida_operavel(self):
         self.s.caso(ano=2024, retornos={5: 0.02}, operaveis={5: -0.02})          # calibração: evento +, operável −
         self.s.caso(ano=2025, retornos={5: 0.02}, operaveis={5: -0.01})
