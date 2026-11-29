@@ -135,6 +135,7 @@ Nenhum baseline pode usar o próprio período de teste para escolher parâmetros
 - **Cortes por modelo e `prompt_hash`:** já são a chave de cada relatório, por isso não aparecem em `slices`.
 - **`prompt_hash`:** o agente de análise passou a calcular o hash só sobre as partes estáticas do prompt; antes ele incluía as evidências e cada documento formava uma versão diferente.
 - **Idempotência:** `report_id` vem da chave de versão, da configuração e dos hashes das entradas; `generated_at` e `runtime` não fazem parte do conteúdo funcional.
+- **Medida operável (relatório 1.1):** cada horizonte traz, além das métricas da medida do evento, o bloco `operable` (mesmas métricas, com a base na abertura do pregão seguinte a `data_corte`) e `event_vs_operable`, a comparação **pareada**: só as observações pontuadas nas duas medidas, com as duas taxas de acerto, a diferença e quantas acertaram no evento e erraram no operável (e vice-versa). Os cortes trazem a taxa operável; a cobertura traz `final_operable`. Os baselines são calculados nas duas medidas (`measure`), e os da medida operável são calibrados com os retornos operáveis dos anos de calibração. Observações de avaliações feitas antes da medida operável contam em `operable.unavailable`.
 - **Desempenho:** o teste com 1.863 decisões sintéticas e quatro horizontes roda em cerca de 1 s.
 
 ## Contrato mínimo de saída

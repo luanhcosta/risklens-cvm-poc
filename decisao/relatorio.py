@@ -6,6 +6,10 @@ modelo, prompt, taxonomia, schemas e política/versão de preços vira um relat�
 
 Atribuição do funil: saídas que não viraram decisão (inválidas ou não acionáveis) não têm taxonomia nem preços;
 elas entram no funil de todo relatório com o mesmo modelo, prompt e schema da análise.
+
+Duas medidas por horizonte (ver T02): **evento** (desde o fechamento anterior a `data_corte`) e **operável** (desde
+a abertura do primeiro pregão posterior). A comparação pareada mostra quanto do acerto já estava no preço quando
+seria possível operar.
 """
 
 from __future__ import annotations
@@ -25,7 +29,7 @@ from . import MODEL_EVALUATION_SCHEMA_VERSION
 from .avaliador import resultado_direcional
 from .registro import Registro, json_canonico, sha256_json
 
-REPORT_VERSION = "1.0"
+REPORT_VERSION = "1.1"             # 1.1: medida operável ao lado da medida do evento
 Z_95 = 1.959963984540054
 CORTES = ("classe", "grupo_severidade", "confianca", "severidade", "ticker", "mes")
 
@@ -115,11 +119,50 @@ def _observacoes(decisao: dict, avaliacao: dict | None, horizontes: tuple[int, .
                 "ticker": ticker, "horizon_days": h, "status": r["status"],
                 "direcao": decisao["decision"]["direcao"], "abnormal_return": r.get("abnormal_return"),
                 "direction_result": r.get("direction_result"),
+                # avaliações anteriores à medida operável (avaliador 1.0) não a têm
+                "op_status": (r.get("operable") or {}).get("status", "not_available" if r["status"] == "complete"
+                                                                       else r["status"]),
+                "op_abnormal_return": (r.get("operable") or {}).get("abnormal_return"),
+                "op_direction_result": (r.get("operable") or {}).get("direction_result"),
                 "classe": decisao["evento"]["classe"][0], "grupo_severidade": decisao["evento"]["grupo_severidade"],
                 "confianca": decisao["decision"]["confianca"], "severidade": decisao["decision"]["severidade"],
                 "mes": decisao["data_corte"][:7],
             })
     return obs
+
+
+def operaveis(obs: list[dict]) -> list[dict]:
+    """As mesmas observações vistas pela medida operável (status, retorno anormal e resultado operáveis)."""
+    return [{**o, "status": o["op_status"], "abnormal_return": o["op_abnormal_return"],
+             "direction_result": o["op_direction_result"]} for o in obs]
+
+
+def _pontuada(o: dict, prefixo: str = "") -> bool:
+    return o[f"{prefixo}status"] == "complete" and o[f"{prefixo}direction_result"] in ("correct", "incorrect")
+
+
+def _comparacao_pareada(obs: list[dict], h: int) -> dict:
+    """Só as observações pontuadas nas duas medidas: a diferença de acerto não mistura amostras diferentes."""
+    pares = [o for o in obs if o["horizon_days"] == h and _pontuada(o) and _pontuada(o, "op_")]
+    evento = sum(o["direction_result"] == "correct" for o in pares)
+    operavel = sum(o["op_direction_result"] == "correct" for o in pares)
+    taxa_e, taxa_o = _taxa(evento, len(pares)), _taxa(operavel, len(pares))
+    return {"n": len(pares), "event_hit_rate": taxa_e, "operable_hit_rate": taxa_o,
+            "difference": round(taxa_e - taxa_o, 6) if pares else None,
+            "event_correct_operable_incorrect": sum(o["direction_result"] == "correct"
+                                                    and o["op_direction_result"] == "incorrect" for o in pares),
+            "event_incorrect_operable_correct": sum(o["direction_result"] == "incorrect"
+                                                    and o["op_direction_result"] == "correct" for o in pares)}
+
+
+def _metricas_completas(obs: list[dict], h: int) -> dict:
+    """Métricas da medida do evento (nível de cima, como antes) com o bloco `operable` e a comparação pareada."""
+    m = _metricas_horizonte(obs, h)
+    operavel = _metricas_horizonte(operaveis(obs), h)
+    operavel["unavailable"] = sum(o["horizon_days"] == h and o["op_status"] == "not_available" for o in obs)
+    m["operable"] = {k: v for k, v in operavel.items() if k not in ("horizon_days", "observations")}
+    m["event_vs_operable"] = _comparacao_pareada(obs, h)
+    return m
 
 
 def _metricas_horizonte(obs: list[dict], h: int) -> dict:
@@ -169,10 +212,13 @@ def _cortes(obs: list[dict], config: ConfigRelatorio) -> list[dict]:
         for valor in sorted(grupos, key=lambda v: str(v)):
             for h in config.horizontes:
                 m = _metricas_horizonte(grupos[valor], h)
+                op = _metricas_horizonte(operaveis(grupos[valor]), h)
                 saida.append({"slice": corte, "value": valor, "horizon_days": h, "sample_size": m["sample_size"],
                               "correct": m["correct"], "incorrect": m["incorrect"], "hit_rate": m["hit_rate"],
                               "hit_rate_ci95": m["hit_rate_ci95"],
                               "signed_abnormal_return_mean": m["signed_abnormal_return"]["mean"],
+                              "operable_sample_size": op["sample_size"], "operable_hit_rate": op["hit_rate"],
+                              "operable_signed_abnormal_return_mean": op["signed_abnormal_return"]["mean"],
                               "sample_too_small": m["sample_size"] < config.min_sample_size})
     return saida
 
@@ -193,7 +239,10 @@ def _observacoes_calibracao(registro: Registro, config: ConfigRelatorio) -> list
                 chave = (decisao["decision_key"]["protocolo"], decisao["data_corte"], ativo["ticker"], r["horizon_days"])
                 if r["status"] == "complete" and chave not in vistos:
                     vistos.add(chave)
-                    obs.append({"horizon_days": r["horizon_days"], "abnormal_return": r["abnormal_return"]})
+                    operavel = r.get("operable") or {}
+                    obs.append({"horizon_days": r["horizon_days"], "abnormal_return": r["abnormal_return"],
+                                "op_status": operavel.get("status", "not_available"),
+                                "op_abnormal_return": operavel.get("abnormal_return")})
     return obs
 
 
@@ -202,6 +251,15 @@ def _pontuar(previsoes: list[tuple[str, float]]) -> dict:
     acertos = resultados.count("correct")
     return {"sample_size": len(resultados), "correct": acertos, "incorrect": len(resultados) - acertos,
             "hit_rate": _taxa(acertos, len(resultados)), "hit_rate_ci95": wilson(acertos, len(resultados))}
+
+
+def _baselines_das_duas_medidas(obs: list[dict], calibracao: list[dict], config: ConfigRelatorio) -> list[dict]:
+    """Baselines pontuados e calibrados em cada medida (a direção majoritária da medida operável vem dos retornos
+    operáveis da calibração)."""
+    cal_operavel = [{"horizon_days": c["horizon_days"], "abnormal_return": c["op_abnormal_return"]}
+                    for c in calibracao if c["op_status"] == "complete"]
+    return ([{**b, "measure": "event"} for b in _baselines(obs, calibracao, config)]
+            + [{**b, "measure": "operable"} for b in _baselines(operaveis(obs), cal_operavel, config)])
 
 
 def _baselines(obs: list[dict], calibracao: list[dict], config: ConfigRelatorio) -> list[dict]:
@@ -239,6 +297,18 @@ def _baselines(obs: list[dict], calibracao: list[dict], config: ConfigRelatorio)
 
 
 # ------------------------------------------------------------------------------------------------ relatório
+def _politica_de_precos(politica: dict) -> dict:
+    """A política que define os preços usados (regra da base, tipo de preço, benchmark, calendário). Regras de
+    medidas acrescentadas por versões novas do avaliador não separam relatórios: a avaliação mais nova substitui a
+    anterior da mesma decisão com os mesmos preços."""
+    return {k: v for k, v in politica.items() if k != "operable_entry_rule"}
+
+
+def _mais_nova(a: dict, b: dict) -> bool:
+    versao = lambda x: tuple(int(p) for p in x["provenance"].get("evaluator_version", "1.0").split("."))
+    return (versao(a), a["evaluated_at"]) > (versao(b), b["evaluated_at"])
+
+
 def _selecionar(registro: Registro, config: ConfigRelatorio) -> dict:
     """Agrupa as saídas do ano pela parte de modelo da chave; dentro dela, uma saída por documento (a mais
     recente) e, para cada decisão, uma avaliação por versão de preços (a mais recente)."""
@@ -252,9 +322,9 @@ def _selecionar(registro: Registro, config: ConfigRelatorio) -> dict:
             por_documento[chave] = v
     avaliacoes = defaultdict(dict)
     for a in registro.listar("avaliacao"):
-        versao = (json_canonico(a["price_policy"]), a["provenance"]["price_data_version"])
+        versao = (json_canonico(_politica_de_precos(a["price_policy"])), a["provenance"]["price_data_version"])
         atual = avaliacoes[a["decision_id"]].get(versao)
-        if atual is None or a["evaluated_at"] > atual["evaluated_at"]:
+        if atual is None or _mais_nova(a, atual):
             avaliacoes[a["decision_id"]][versao] = a
     grupos = defaultdict(lambda: {"saidas": [], "decisoes": []})
     for (parte, _), v in sorted(por_documento.items(), key=lambda item: item[1]["report_id"]):
@@ -321,6 +391,8 @@ def _relatorio(parte, taxonomia, schema_decisao, politica, versao_precos, grupo,
         "mature_observations": len(maduras),
         "complete_price_observations": len(completas),
         "scored_observations": len(pontuadas),
+        "operable_scored_observations": sum(_pontuada(o, "op_") for o in obs),
+        "operable_unavailable_observations": sum(o["op_status"] == "not_available" for o in obs),
     }
     reconciliacao = {
         "outputs_fecham": estados["valid"] + estados["invalid"] + estados["not_actionable"] == len(saidas),
@@ -332,6 +404,7 @@ def _relatorio(parte, taxonomia, schema_decisao, politica, versao_precos, grupo,
         "directional": _taxa(direcionais, len(decisoes)),
         "prices": _taxa(len(completas), len(maduras)),
         "final": _taxa(len(pontuadas), len(maduras)),
+        "final_operable": _taxa(sum(_pontuada(o, "op_") for o in obs), len(maduras)),
     }
     decisoes_usadas = sorted((d for d, _ in decisoes), key=lambda d: d["decision_id"])
     avaliacoes_usadas = sorted((a for _, a in decisoes if a), key=lambda a: a["evaluation_id"])
@@ -366,18 +439,21 @@ def _relatorio(parte, taxonomia, schema_decisao, politica, versao_precos, grupo,
         "funnel": funil,
         "coverage": cobertura,
         "reconciliation": reconciliacao,
-        "horizons": [_metricas_horizonte(obs, h) for h in config.horizontes],
+        "horizons": [_metricas_completas(obs, h) for h in config.horizontes],
         "slices": _cortes(obs, config),
-        "baselines": _baselines(obs, calibracao, config),
+        "baselines": _baselines_das_duas_medidas(obs, calibracao, config),
         "data_quality": {"duplicate_observations": duplicadas, "missing_outputs": len(ausentes),
                          "missing_protocols": ausentes,
                          "insufficient_price_data": sum(o["status"] == "insufficient_price_data" for o in obs),
                          "warnings": _avisos(funil, cobertura, config)},
         "observations_index": [{k: o[k] for k in ("decision_id", "evaluation_id", "ticker", "horizon_days", "status",
-                                                    "direction_result")} for o in obs],
+                                                    "direction_result", "op_status", "op_direction_result")}
+                               for o in obs],
         "provenance": proveniencia,
         "interpretation": "Mede a coincidência entre a direção prevista e o sinal do retorno anormal; não demonstra "
-                          "que o evento causou o movimento de preço.",
+                          "que o evento causou o movimento de preço. A medida do evento parte do fechamento anterior "
+                          "à publicação; a operável, da abertura do pregão seguinte, o primeiro momento em que seria "
+                          "possível operar. A diferença entre as duas é o quanto do acerto já estava no preço.",
         "runtime": {"duration_ms": int((time.monotonic() - inicio) * 1000), "gpu_used": False, "network_used": False},
     }
 
@@ -396,12 +472,18 @@ def csv_resumo(relatorio: dict) -> str:
     saida = io.StringIO()
     w = csv.writer(saida)
     w.writerow(["report_id", "modelo", "horizon_days", "sample_size", "correct", "incorrect", "not_applicable",
-                "hit_rate", "ci95_low", "ci95_high", "abnormal_mean", "signed_abnormal_mean", "coverage_final"])
+                "hit_rate", "ci95_low", "ci95_high", "abnormal_mean", "signed_abnormal_mean", "coverage_final",
+                "operable_sample_size", "operable_correct", "operable_incorrect", "operable_hit_rate",
+                "operable_ci95_low", "operable_ci95_high", "operable_signed_abnormal_mean",
+                "paired_n", "paired_event_hit_rate", "paired_operable_hit_rate", "paired_difference"])
     for h in relatorio["horizons"]:
+        op, par = h["operable"], h["event_vs_operable"]
         w.writerow([relatorio["report_id"], relatorio["model_version"]["modelo"], h["horizon_days"], h["sample_size"],
                     h["correct"], h["incorrect"], h["not_applicable"], h["hit_rate"], h["hit_rate_ci95"]["low"],
                     h["hit_rate_ci95"]["high"], h["abnormal_return"]["mean"], h["signed_abnormal_return"]["mean"],
-                    relatorio["coverage"]["final"]])
+                    relatorio["coverage"]["final"], op["sample_size"], op["correct"], op["incorrect"], op["hit_rate"],
+                    op["hit_rate_ci95"]["low"], op["hit_rate_ci95"]["high"], op["signed_abnormal_return"]["mean"],
+                    par["n"], par["event_hit_rate"], par["operable_hit_rate"], par["difference"]])
     return saida.getvalue()
 
 
