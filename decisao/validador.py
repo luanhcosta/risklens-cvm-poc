@@ -169,6 +169,7 @@ def validar(analise: dict, evidencias: dict, *, universo: dict, calendario: list
                     "prompt_hash": (analise.get("agente") or {}).get("prompt_hash"),
                     "modelo": (analise.get("agente") or {}).get("modelo"),
                     "analysis_schema_version": analise.get("schema_version"),
+                    "taxonomia": (analise.get("evento") or {}).get("classe_taxonomia"),
                     "evidence_schema_version": evidencias.get("schema_version"),
                     "validator_version": VALIDATOR_VERSION}
     relatorio = {
@@ -222,6 +223,9 @@ def congelar(analise: dict, evidencias: dict, registro: Registro, **kwargs) -> t
     """Valida e persiste (append-only). Reprocessar a mesma entrada devolve os registros já gravados; uma
     análise diferente para o mesmo documento e data de corte vira nova versão e preserva a anterior."""
     relatorio, decisao = validar(analise, evidencias, **kwargs)
+    # entradas endereçadas pelo hash: a entrega final (T03) as recupera só com o decision_id e confere a integridade
+    registro.gravar("analise", relatorio["provenance"]["analysis_sha256"], analise_normalizada(analise))
+    registro.gravar("evidencias", relatorio["provenance"]["evidence_sha256"], evidencias)
     relatorio, _ = registro.gravar("validacao", relatorio["report_id"], relatorio)
     if decisao is None:
         return relatorio, None

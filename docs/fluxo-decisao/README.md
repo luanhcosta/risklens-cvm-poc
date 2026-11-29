@@ -28,8 +28,8 @@ flowchart TD
 |---|---|---:|---|---|---|
 | [T01](T01-validador-deterministico.md) | Validar e congelar a decisão | P0 | CONCLUÍDA | Agentes de evidências e análise financeira | `FrozenDecision` |
 | [T02](T02-avaliador-historico-precos.md) | Avaliar a decisão com preços posteriores | P0 | CONCLUÍDA | T01 e séries históricas | `EvaluationRecord` |
-| [T03](T03-entrega-final.md) | Consolidar a entrega auditável | P0 | A FAZER | T01 e T02 | `FinalRecord` |
-| [T04](T04-avaliacao-anual-modelo.md) | Agregar métricas anuais do modelo | P0 | A FAZER | T01 e T02 | `ModelEvaluationReport` |
+| [T03](T03-entrega-final.md) | Consolidar a entrega auditável | P0 | CONCLUÍDA | T01 e T02 | `FinalRecord` |
+| [T04](T04-avaliacao-anual-modelo.md) | Agregar métricas anuais do modelo | P0 | CONCLUÍDA | T01 e T02 | `ModelEvaluationReport` |
 
 ## Regras de integração
 
@@ -42,18 +42,21 @@ flowchart TD
 - A entrega final separa explicitamente o que era conhecido na data do evento do que foi observado depois.
 - Métricas anuais sempre apresentam cobertura junto da taxa de acerto e nunca misturam versões de modelo, prompt ou política de preços.
 
-## Como executar (T01 + T02)
+## Como executar
 
 ```bash
 # 1. cadeia de agentes: evidências -> análise
 .venv/bin/python -m agents run --protocolo <PROTOCOLO> --versao 1 \
   --endpoint http://127.0.0.1:18081/v1 --model qwen3.5-0.8b --output-dir outputs/<caso>
 
-# 2. fluxo de decisão: valida, congela e avalia com os preços posteriores
+# 2. fluxo de decisão: valida e congela (T01), avalia com os preços posteriores (T02) e consolida a entrega (T03)
 .venv/bin/python -m decisao executar --dir outputs/<caso>
+
+# 3. relatório anual agregado (T04), por ano de data_corte
+.venv/bin/python -m decisao relatorio --ano 2025 [--calibracao 2024] [--esperados protocolos.txt]
 ```
 
-Registros append-only em `outputs/fluxo-decisao/`: `validacoes/`, `decisoes/` e `avaliacoes/`. Implementação em [`decisao/`](../../decisao/).
+Registros append-only em `outputs/fluxo-decisao/`: `validacoes/`, `decisoes/`, `avaliacoes/`, `entregas/`, `relatorios/` (JSON + CSV) e `entradas/`. Implementação em [`decisao/`](../../decisao/).
 
 ## Ordem de execução
 

@@ -13,8 +13,10 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[1]
 REGISTRO_PADRAO = RAIZ / "outputs" / "fluxo-decisao"
-TIPOS = {"validacao": "validacoes", "decisao": "decisoes", "avaliacao": "avaliacoes"}
-CAMPOS_NAO_FUNCIONAIS = {"frozen_at", "validated_at", "evaluated_at", "decision_version", "supersedes"}
+TIPOS = {"validacao": "validacoes", "decisao": "decisoes", "avaliacao": "avaliacoes", "entrega": "entregas",
+         "relatorio": "relatorios", "analise": "entradas/analises", "evidencias": "entradas/evidencias"}
+CAMPOS_NAO_FUNCIONAIS = {"frozen_at", "validated_at", "evaluated_at", "delivered_at", "generated_at", "runtime",
+                         "decision_version", "supersedes"}
 
 
 class RegistroImutavel(RuntimeError):

@@ -1,6 +1,6 @@
 # T04 - Gerar avaliação anual agregada do modelo
 
-- **Status:** A FAZER
+- **Status:** CONCLUÍDA (implementação inicial em [`decisao/relatorio.py`](../../decisao/relatorio.py))
 - **Prioridade:** P0
 - **Dependências:** T01, T02 e conjunto completo de outputs de inferência do período
 - **Consome:** `ValidationReport`, `FrozenDecision` e `EvaluationRecord`
@@ -109,20 +109,33 @@ Nenhum baseline pode usar o próprio período de teste para escolher parâmetros
 
 ## Implementação
 
-- [ ] Definir configuração versionada com ano, horizontes, benchmark, amostra mínima e política de preços.
-- [ ] Carregar todos os outputs esperados para o período e identificar ausências.
-- [ ] Validar a unicidade de `decision_id + ticker + horizon_days`.
-- [ ] Separar registros por chave de versão antes de calcular métricas.
-- [ ] Construir o funil completo, incluindo inválidos, abstenções e preços insuficientes.
-- [ ] Calcular métricas globais e por horizonte.
-- [ ] Calcular intervalos de confiança e matriz de confusão.
-- [ ] Calcular métricas por classe, confiança, severidade, ticker e mês.
-- [ ] Calcular baselines sem usar o período de teste para calibração.
-- [ ] Carregar ou indexar os preços uma única vez; é proibido reler o CSV completo por evento.
-- [ ] Registrar hashes dos conjuntos de decisões, avaliações e preços utilizados.
-- [ ] Gerar JSON versionado e uma tabela CSV resumida.
-- [ ] Persistir o relatório como append-only e de forma idempotente.
-- [ ] Garantir que a execução não use LLM, GPU ou rede.
+- [x] Definir configuração versionada com ano, horizontes, benchmark, amostra mínima e política de preços.
+- [x] Carregar todos os outputs esperados para o período e identificar ausências.
+- [x] Validar a unicidade de `decision_id + ticker + horizon_days`.
+- [x] Separar registros por chave de versão antes de calcular métricas.
+- [x] Construir o funil completo, incluindo inválidos, abstenções e preços insuficientes.
+- [x] Calcular métricas globais e por horizonte.
+- [x] Calcular intervalos de confiança e matriz de confusão.
+- [x] Calcular métricas por classe, confiança, severidade, ticker e mês.
+- [x] Calcular baselines sem usar o período de teste para calibração.
+- [x] Carregar ou indexar os preços uma única vez; é proibido reler o CSV completo por evento.
+- [x] Registrar hashes dos conjuntos de decisões, avaliações e preços utilizados.
+- [x] Gerar JSON versionado e uma tabela CSV resumida.
+- [x] Persistir o relatório como append-only e de forma idempotente.
+- [x] Garantir que a execução não use LLM, GPU ou rede.
+
+## Decisões de implementação
+
+- **Entradas:** só o registro append-only (validações, decisões e avaliações). A T04 não lê preços: os retornos já estão nos `EvaluationRecord`.
+- **Uma saída por documento:** se o mesmo documento foi analisado mais de uma vez com o mesmo modelo e prompt, entra só a validação mais recente; para cada decisão, entra a avaliação mais recente de cada versão de preços.
+- **Funil das saídas sem decisão:** saídas inválidas ou não acionáveis não têm taxonomia nem preços; entram no funil de todos os relatórios com o mesmo modelo, prompt e schema da análise.
+- **Retorno anormal por horizonte:** as estatísticas usam todas as observações completas, inclusive abstenções; o retorno ajustado ao sinal usa só as pontuadas.
+- **Matriz de confusão:** o sinal observado tem três valores (`positive`, `negative`, `zero`); retorno anormal zero conta como erro para as duas direções.
+- **Baselines:** calibrados com as observações completas dos anos de calibração (padrão: ano anterior), uma por documento, ticker e horizonte, de qualquer modelo. A configuração recusa calibração que inclua o ano avaliado. Sem calibração, `majority_direction` e `stratified_random` ficam `unavailable`. Cada baseline é pontuado em todas as observações completas e no subconjunto pontuado pelo modelo. O sorteio usa semente fixa por observação.
+- **Cortes por modelo e `prompt_hash`:** já são a chave de cada relatório, por isso não aparecem em `slices`.
+- **`prompt_hash`:** o agente de análise passou a calcular o hash só sobre as partes estáticas do prompt; antes ele incluía as evidências e cada documento formava uma versão diferente.
+- **Idempotência:** `report_id` vem da chave de versão, da configuração e dos hashes das entradas; `generated_at` e `runtime` não fazem parte do conteúdo funcional.
+- **Desempenho:** o teste com 1.863 decisões sintéticas e quatro horizontes roda em cerca de 1 s.
 
 ## Contrato mínimo de saída
 
