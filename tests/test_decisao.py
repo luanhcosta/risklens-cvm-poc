@@ -257,5 +257,49 @@ class AvaliadorTests(Base):
         self.assertEqual(decisao, antes)
 
 
+class MedidaOperavelTests(unittest.TestCase):
+    """CSAN3 fecha a R$ 100 até 10/02 (data de corte), abre 11/02 a R$ 110 (salto da notícia) e fecha a R$ 108."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
+        self.csv = self.tmp / "precos.csv"
+        with self.csv.open("w", encoding="utf-8", newline="") as arquivo:
+            w = csv.writer(arquivo)
+            w.writerow(["Ticker_Yahoo", "Ticker_B3", "Date", "Open", "High", "Low", "Close", "Adj Close", "Volume"])
+            for dia in pregoes("2025-01-02", "2025-06-30"):
+                w.writerow(["^BVSP", "^BVSP", dia, 100, "", "", 100, 100, 0])
+                abertura, fechamento = ((100, 100) if dia <= "2025-02-10" else (110, 108) if dia == "2025-02-11"
+                                        else (108, 108))
+                w.writerow(["CSAN3.SA", "CSAN3", dia, abertura, "", "", fechamento, fechamento, 1000])
+        self.precos = px.carregar(self.csv, tickers={"CSAN3"}, detalhado=True)
+
+    def avaliar(self, direcao: str) -> dict:
+        a = analise()
+        a["direcao"] = direcao
+        _, decisao = validar(a, evidencias(), universo=UNIVERSO, calendario=self.precos.calendario, agora=AGORA)
+        return avaliar(decisao, self.precos, AGORA)
+
+    def test_evento_acerta_e_operavel_erra(self):
+        avaliacao = self.avaliar("positivo")
+        ativo = avaliacao["assets"][0]
+        self.assertEqual(ativo["operable_entry"], {"date": "2025-02-11", "price": 110.0, "benchmark_price": 100.0})
+        d5 = next(r for r in ativo["results"] if r["horizon_days"] == 5)
+        self.assertEqual((d5["abnormal_return"], d5["direction_result"]), (0.08, "correct"))     # 100 -> 108
+        op = d5["operable"]
+        self.assertEqual((op["status"], op["entry_date"], op["direction_result"]), ("complete", "2025-02-11", "incorrect"))
+        self.assertAlmostEqual(op["abnormal_return"], 108 / 110 - 1, places=6)                 # 110 -> 108
+        d1 = next(r for r in ativo["results"] if r["horizon_days"] == 1)
+        self.assertAlmostEqual(d1["operable"]["asset_return"], 108 / 110 - 1, places=6)         # o próprio pregão
+        self.assertEqual(avaliacao["primary_results"][0]["operable_direction_result"], "incorrect")
+
+    def test_sem_aberturas_a_medida_operavel_fica_indisponivel(self):
+        self.precos = px.carregar(self.csv, tickers={"CSAN3"})
+        avaliacao = self.avaliar("positivo")
+        d5 = next(r for r in avaliacao["assets"][0]["results"] if r["horizon_days"] == 5)
+        self.assertEqual((d5["status"], d5["operable"]["status"]), ("complete", "insufficient_price_data"))
+        self.assertIn("aberturas não carregadas: medida operável indisponível", avaliacao["data_quality"]["warnings"])
+
+
 if __name__ == "__main__":
     unittest.main()

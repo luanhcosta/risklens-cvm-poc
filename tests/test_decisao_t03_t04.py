@@ -92,7 +92,7 @@ class Sintetico:
 
     def caso(self, *, ano=2025, direcao="positivo", retornos=None, status="valid", modelo="m1", prompt="p1",
              ticker="AAA3", classe="outro", confianca="media", versao_precos="pv1", protocolo=None,
-             validated_at="2026-01-01T00:00:00Z", avaliar=True, data_corte=None):
+             validated_at="2026-01-01T00:00:00Z", avaliar=True, data_corte=None, operaveis=None):
         self.n += 1
         protocolo = protocolo or f"PROT-{self.n}"
         data_corte = data_corte or f"{ano}-03-{(self.n % 27) + 1:02d}"
@@ -124,8 +124,12 @@ class Sintetico:
                 resultados.append({"horizon_days": h, "status": "insufficient_price_data", "date": "x"})
             else:
                 from decisao.avaliador import resultado_direcional
-                resultados.append({"horizon_days": h, "status": "complete", "date": "x", "abnormal_return": r,
-                                   "direction_result": resultado_direcional(direcao, r)})
+                resultado = {"horizon_days": h, "status": "complete", "date": "x", "abnormal_return": r,
+                             "direction_result": resultado_direcional(direcao, r)}
+                if operaveis is not None and h in operaveis:
+                    resultado["operable"] = {"status": "complete", "abnormal_return": operaveis[h],
+                                             "direction_result": resultado_direcional(direcao, operaveis[h])}
+                resultados.append(resultado)
         estados = {r["status"] for r in resultados}
         status_aval = ("insufficient_price_data" if "insufficient_price_data" in estados else
                        "complete" if estados == {"complete"} else "partial")
@@ -167,8 +171,9 @@ class RelatorioTests(Base):
         self.assertEqual(f["scored_observations"], 14)
         self.assertEqual((f["missing_outputs"], r["data_quality"]["missing_protocols"]), (1, ["PROT-8"]))
         self.assertTrue(all(v for v in r["reconciliation"].values() if v is not None))
-        self.assertEqual(r["coverage"], {"freezing": round(5 / 7, 6), "directional": 0.8,
-                                         "prices": round(18 / 19, 6), "final": round(14 / 19, 6)})
+        self.assertEqual({k: v for k, v in r["coverage"].items() if k != "final_operable"},
+                         {"freezing": round(5 / 7, 6), "directional": 0.8,
+                          "prices": round(18 / 19, 6), "final": round(14 / 19, 6)})
         self.assertEqual(r["status"], "partial")
 
     def test_metricas_por_horizonte(self):
@@ -188,6 +193,27 @@ class RelatorioTests(Base):
         self.assertEqual(h5["abnormal_return"]["n"], 11)            # inclui a abstenção
         self.assertEqual(h5["signed_abnormal_return"]["n"], 10)      # só as direcionais
         self.assertAlmostEqual(h5["signed_abnormal_return"]["mean"], (8 * 0.03 - 2 * 0.01) / 10, places=6)
+
+    def test_medida_operavel_ao_lado_da_do_evento(self):
+        # 3 decisões positivas acertam no evento; depois da abertura seguinte, só 1 continua acertando
+        for operavel in (0.02, -0.01, -0.03):
+            self.s.caso(direcao="positivo", retornos={5: 0.05}, operaveis={5: operavel})
+        self.s.caso(direcao="positivo", retornos={5: 0.05})                  # avaliação antiga, sem medida operável
+        h5 = next(h for h in self.relatorio()["horizons"] if h["horizon_days"] == 5)
+        self.assertEqual((h5["sample_size"], h5["hit_rate"]), (4, 1.0))
+        op = h5["operable"]
+        self.assertEqual((op["sample_size"], op["correct"], op["incorrect"], op["unavailable"]), (3, 1, 2, 1))
+        self.assertAlmostEqual(op["hit_rate"], 1 / 3, places=6)
+        par = h5["event_vs_operable"]
+        self.assertEqual((par["n"], par["event_hit_rate"], par["event_correct_operable_incorrect"]), (3, 1.0, 2))
+        self.assertAlmostEqual(par["difference"], 2 / 3, places=6)
+
+    def test_baselines_operaveis_calibrados_na_medida_operavel(self):
+        self.s.caso(ano=2024, retornos={5: 0.02}, operaveis={5: -0.02})          # calibração: evento +, operável −
+        self.s.caso(ano=2025, retornos={5: 0.02}, operaveis={5: -0.01})
+        maiorias = {b["measure"]: b["calibration"]["majority"] for b in self.relatorio()["baselines"]
+                    if b["baseline"] == "majority_direction" and b["horizon_days"] == 5}
+        self.assertEqual(maiorias, {"event": "positivo", "operable": "negativo"})
 
     def test_wilson(self):
         self.assertEqual(wilson(0, 0), {"low": None, "high": None})
@@ -217,17 +243,20 @@ class RelatorioTests(Base):
         self.s.caso(ano=2024, direcao="positivo", retornos={h: -0.02 for h in (1, 5, 20, 60)})   # calibração: negativo
         self.s.caso(ano=2025, direcao="positivo", retornos={h: 0.02 for h in (1, 5, 20, 60)})
         r = self.relatorio()
-        maioria = next(b for b in r["baselines"] if b["baseline"] == "majority_direction" and b["horizon_days"] == 5)
+        maioria = next(b for b in r["baselines"] if b["baseline"] == "majority_direction" and b["horizon_days"] == 5
+                       and b["measure"] == "event")
         self.assertEqual(maioria["calibration"]["majority"], "negativo")
         self.assertEqual(maioria["on_all_complete"]["hit_rate"], 0.0)
-        sempre = next(b for b in r["baselines"] if b["baseline"] == "always_positive" and b["horizon_days"] == 5)
+        sempre = next(b for b in r["baselines"] if b["baseline"] == "always_positive" and b["horizon_days"] == 5
+                      and b["measure"] == "event")
         self.assertEqual(sempre["on_all_complete"]["hit_rate"], 1.0)
         with self.assertRaises(ValueError):
             ConfigRelatorio(ano=2025, anos_calibracao=(2024, 2025))
 
     def test_baselines_sem_calibracao_ficam_indisponiveis(self):
         self.s.caso()
-        estados = {b["baseline"]: b["status"] for b in self.relatorio()["baselines"] if b["horizon_days"] == 5}
+        estados = {b["baseline"]: b["status"] for b in self.relatorio()["baselines"]
+                   if b["horizon_days"] == 5 and b["measure"] == "event"}
         self.assertEqual(estados, {"majority_direction": "unavailable", "always_positive": "ok",
                                    "stratified_random": "unavailable"})
 
@@ -237,7 +266,7 @@ class RelatorioTests(Base):
         for _ in range(6):
             self.s.caso()
         sorteio = lambda: [b["on_all_complete"] for b in self.relatorio()["baselines"]
-                           if b["baseline"] == "stratified_random"]
+                           if b["baseline"] == "stratified_random" and b["measure"] == "event"]
         self.assertEqual(sorteio(), sorteio())
 
     def test_cortes_marcam_amostra_pequena(self):

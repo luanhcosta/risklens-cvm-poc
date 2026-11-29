@@ -14,6 +14,7 @@ relatorios/, simulacoes/ e entradas/.
 from __future__ import annotations
 
 import argparse
+from collections import defaultdict
 import json
 import sys
 from pathlib import Path
@@ -33,7 +34,7 @@ def _ler(caminho: Path) -> dict:
 
 def _congelar(analise: dict, evidencias: dict, candidatos: list[str] | None, args, precos=None):
     tickers = {a["ticker"] for a in analise.get("ativos_afetados") or []}
-    precos = precos or carregar(args.precos, tickers=tickers)
+    precos = precos or carregar(args.precos, tickers=tickers, detalhado=True)
     relatorio, decisao = congelar(analise, evidencias, Registro(args.registro), universo=carregar_universo(args.universo),
                                   calendario=precos.calendario, candidatos=candidatos)
     print(f"Validação:  {relatorio['status']} ({relatorio['report_id']})")
@@ -51,16 +52,22 @@ def _congelar(analise: dict, evidencias: dict, candidatos: list[str] | None, arg
 
 
 def _avaliar(decisao: dict, args, precos=None) -> dict:
-    precos = precos or carregar(args.precos, tickers=set(decisao["ativos"]))
+    precos = precos or carregar(args.precos, tickers=set(decisao["ativos"]), detalhado=True)
     avaliacao = avaliar_e_gravar(decisao, precos, Registro(args.registro))
     print(f"Avaliação:  {avaliacao['status']} ({avaliacao['evaluation_id']})")
     for ativo in avaliacao["assets"]:
         base = ativo["base"]
-        print(f"  {ativo['ticker']}: base {base['date']} = {base['price']}")
+        entrada = ativo.get("operable_entry") or {}
+        print(f"  {ativo['ticker']}: evento desde o fechamento de {base['date']} = {base['price']} | "
+              f"operável desde a abertura de {entrada.get('date')} = {entrada.get('price')}")
         for r in ativo["results"]:
             if r["status"] == "complete":
-                print(f"    D+{r['horizon_days']:<3} {r['date']}  ativo {r['asset_return']:+.2%}  "
-                      f"benchmark {r['benchmark_return']:+.2%}  anormal {r['abnormal_return']:+.2%}  {r['direction_result']}")
+                op = r.get("operable") or {}
+                operavel = (f"operável: anormal {op['abnormal_return']:+.2%} {op['direction_result']}"
+                            if op.get("status") == "complete" else f"operável: {op.get('status', 'indisponível')}")
+                print(f"    D+{r['horizon_days']:<3} {r['date']}  evento: ativo {r['asset_return']:+.2%} "
+                      f"benchmark {r['benchmark_return']:+.2%} anormal {r['abnormal_return']:+.2%} "
+                      f"{r['direction_result']}  |  {operavel}")
             else:
                 print(f"    D+{r['horizon_days']:<3} {r['date'] or '-':10}  {r['status']}")
     for aviso in avaliacao["data_quality"]["warnings"]:
@@ -83,16 +90,36 @@ def imprimir_relatorio(r: dict, registro: Registro) -> None:
           f"direcionais={f['directional_decisions']} abstenções={f['abstentions']}"
           + (f" ausentes={f['missing_outputs']}" if f["missing_outputs"] is not None else ""))
     print(f"  cobertura: congelamento={c['freezing']} direcional={c['directional']} preços={c['prices']} "
-          f"final={c['final']}")
+          f"final={c['final']} final operável={c.get('final_operable')}")
+    pct = lambda x: f"{x:.0%}" if x is not None else "-"
+    pp = lambda x: f"{x:+.2%}" if x is not None else "-"
+    print(f"  {'':5} | {'EVENTO (desde o fechamento anterior)':<44} | {'OPERÁVEL (desde a abertura seguinte)':<44} "
+          f"| {'PAREADO':<22}")
+    print(f"  {'':5} | {'n':>4} {'acerto':>7} {'IC95':>15} {'assinado':>14} | {'n':>4} {'acerto':>7} {'IC95':>15} "
+          f"{'assinado':>14} | {'n':>4} {'diferença':>16}")
     for h in r["horizons"]:
-        ci = h["hit_rate_ci95"]
-        print(f"  D+{h['horizon_days']:<3} pontuadas={h['sample_size']:<4} acerto={h['hit_rate']} "
-              f"IC95=[{ci['low']}, {ci['high']}] anormal médio={h['abnormal_return']['mean']} "
-              f"assinado médio={h['signed_abnormal_return']['mean']}")
+        op, par = h.get("operable"), h.get("event_vs_operable")
+        ic = lambda m: f"[{pct(m['hit_rate_ci95']['low'])}, {pct(m['hit_rate_ci95']['high'])}]"
+        linha = (f"  D+{h['horizon_days']:<3} | {h['sample_size']:>4} {pct(h['hit_rate']):>7} {ic(h):>15} "
+                 f"{pp(h['signed_abnormal_return']['mean']):>14} | ")
+        if op:
+            diferenca = f"{par['difference'] * 100:+.0f} p.p." if par["difference"] is not None else "-"
+            linha += (f"{op['sample_size']:>4} {pct(op['hit_rate']):>7} {ic(op):>15} "
+                      f"{pp(op['signed_abnormal_return']['mean']):>14} | {par['n']:>4} {diferenca:>16}")
+        print(linha)
+    modelo_acerto = {(h["horizon_days"], "event"): h["hit_rate"] for h in r["horizons"]}
+    modelo_acerto.update({(h["horizon_days"], "operable"): h["operable"]["hit_rate"]
+                          for h in r["horizons"] if h.get("operable")})
+    linhas_base = defaultdict(dict)
     for b in r["baselines"]:
         if b["status"] == "ok":
-            print(f"  baseline {b['baseline']:<18} D+{b['horizon_days']:<3} todas={b['on_all_complete']['hit_rate']} "
-                  f"(n={b['on_all_complete']['sample_size']})")
+            linhas_base[(b["horizon_days"], b.get("measure", "event"))][b["baseline"]] = b["on_model_scored"]["hit_rate"]
+    if linhas_base:
+        print("  baselines, acerto nas mesmas observações pontuadas do modelo:")
+        for (h, medida), taxas in sorted(linhas_base.items()):
+            nome = "evento" if medida == "event" else "operável"
+            print(f"    D+{h:<3} {nome:<9} modelo={pct(modelo_acerto.get((h, medida)))} "
+                  + " ".join(f"{k}={pct(v)}" for k, v in sorted(taxas.items())))
     indisponiveis = {b["baseline"] for b in r["baselines"] if b["status"] != "ok"}
     if indisponiveis:
         print(f"  baselines indisponíveis (sem calibração): {', '.join(sorted(indisponiveis))}")

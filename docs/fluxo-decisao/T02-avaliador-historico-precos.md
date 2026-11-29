@@ -41,6 +41,20 @@ O IPE fornece data, mas não hora de entrega. Para evitar vazamento temporal, a 
 - **Ausências:** ativo sem preço na base ou em `D+N` marca aquele horizonte como `insufficient_price_data`; o registro inteiro fica `insufficient_price_data` se qualquer horizonte maduro ficar sem preço.
 - **Horizonte principal:** `primary_results` traz o horizonte principal de cada ativo; `primary_result` só é preenchido quando a decisão tem um único ativo.
 - **Registro:** `outputs/fluxo-decisao/avaliacoes/<evaluation_id>.json`, append-only. Nova versão dos preços gera novo `evaluation_id`.
+- **Medida operável (avaliador 1.1):** cada resultado traz o bloco `operable` (`status`, `entry_date`, retornos e `direction_result`); o ativo traz `operable_entry` e `primary_results` traz `operable_abnormal_return` e `operable_direction_result`. Sem abertura do ativo ou do benchmark em D+1, a medida operável fica `insufficient_price_data` e a do evento não muda. Avaliações feitas pelo avaliador 1.0 não têm a medida operável; reavaliar gera um novo `evaluation_id`.
+
+## Duas medidas: evento e operável
+
+Cada horizonte é medido de dois pontos de partida, sempre com o mesmo ponto de chegada (`D+N`):
+
+| Medida | Ponto de partida | Pergunta |
+|---|---|---|
+| **Evento** (`abnormal_return`, `direction_result`) | fechamento ajustado do pregão anterior a `data_corte` (`t0`) | o modelo entendeu o efeito da notícia? |
+| **Operável** (`operable`) | abertura ajustada do primeiro pregão posterior a `data_corte` (`D+1`) | ainda havia o que ganhar depois que a notícia ficou pública? |
+
+Ninguém consegue operar no fechamento anterior sabendo da notícia, e o IPE não informa a hora de entrega: a abertura do pregão seguinte é o primeiro momento operável. Em `D+1`, a medida operável é o retorno do próprio pregão (abertura → fechamento). A diferença entre as duas mostra quanto do acerto já estava no preço quando seria possível operar.
+
+Exemplo real (PDGR3, Fato Relevante de 07/01/2016, previsão `positivo`): fechamento anterior R$ 40,5 mi, abertura seguinte R$ 49,3 mi (+21,5%), D+5 R$ 45,3 mi. Evento: +11,7% (correto). Operável: −8,1% (incorreto).
 
 ## Cálculos
 
@@ -48,6 +62,11 @@ O IPE fornece data, mas não hora de entrega. Para evitar vazamento temporal, a 
 retorno_ativo = preco_ativo_final / preco_ativo_base - 1
 retorno_benchmark = preco_benchmark_final / preco_benchmark_base - 1
 retorno_anormal = retorno_ativo - retorno_benchmark
+
+# medida operável: a base é a abertura ajustada de D+1 (Open × Adj Close / Close), do ativo e do benchmark
+retorno_ativo_operavel = preco_ativo_final / abertura_ativo_d1 - 1
+retorno_benchmark_operavel = preco_benchmark_final / abertura_benchmark_d1 - 1
+retorno_anormal_operavel = retorno_ativo_operavel - retorno_benchmark_operavel
 ```
 
 ```text

@@ -140,7 +140,7 @@ def executar(config: ConfigLote, llm, saida_log: Callable[[str], None] = print) 
         return _resumo(config, [], [], time.monotonic() - inicio_lote)
 
     saida_log(f"Carregando preços de {len(universo)} tickers do universo (uma única vez)…")
-    precos = px.carregar(config.precos, tickers=set(universo))
+    precos = px.carregar(config.precos, tickers=set(universo), detalhado=True)   # aberturas: medida operável e T05
 
     resultados: list[Resultado] = []
     trava = threading.Lock()
