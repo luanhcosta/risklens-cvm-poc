@@ -15,6 +15,7 @@ import json
 import sqlite3
 from pathlib import Path
 
+from decisao import painel as painel_html
 from evidencias import llm as llm_config
 from evidencias.pipeline import gerar_evidencias
 
@@ -204,6 +205,15 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Status:     evidências={evidence.get('status')} análise={analysis['status']}")
     print(f"Decisão:    direção={analysis['direcao']} severidade={analysis['severidade_sugerida']} "
           f"confiança={analysis['confianca']} horizonte={analysis['horizonte_dias_sugerido']}d")
+
+    documento_ref = analysis.get("documento_ref") or {}
+    nome_caso = f"{documento_ref.get('protocolo') or args.output_dir.name} v{documento_ref.get('versao') or '?'}"
+    painel_path = painel_html.gravar(
+        args.output_dir / "painel.html",
+        painel_html.renderizar(casos=painel_html.dados_casos([(nome_caso, evidence, analysis)])),
+    )
+    print(f"Painel:     {painel_path}")
+
     if contract_errors:
         print("Contrato:   a análise viola analise_financeira.schema.json:")
         for error in contract_errors:

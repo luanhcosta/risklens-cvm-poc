@@ -6,6 +6,7 @@
   python -m decisao entregar --decisao dec_... [--avaliacao eval_...]                          # T03
   python -m decisao relatorio --ano 2025 [--calibracao 2024] [--min-amostra 20] [--esperados protocolos.txt]  # T04
   python -m decisao carteira --ano 2025 [--capital 100000] [--custo 0.001] [--aluguel 0.03]                    # T05
+  python -m decisao painel --dir outputs/teste-somos [--dir outputs/outro-caso] --ano 2025 [--saida painel.html]
 
 Os registros vão para outputs/fluxo-decisao/ (append-only): validacoes/, decisoes/, avaliacoes/, entregas/,
 relatorios/, simulacoes/ e entradas/.
@@ -20,6 +21,7 @@ import sys
 from pathlib import Path
 
 from . import carteira as ct
+from . import painel as painel_html
 from .avaliador import avaliar_e_gravar
 from .entrega import EntregaIncompleta, entregar
 from .precos import PRECOS_PADRAO, carregar
@@ -168,6 +170,22 @@ def carteira(args, registro: Registro) -> list[dict]:
     return simulacoes
 
 
+def _painel(args, registro: Registro) -> int:
+    casos_dados = None
+    if args.dir:
+        casos = [painel_html.caso_do_diretorio(diretorio.name, diretorio) for diretorio in args.dir]
+        casos_dados = painel_html.dados_casos(casos)
+    decisoes_ano = painel_html.linhas_ano(registro, args.ano) if args.ano else None
+    if not (casos_dados and casos_dados["casos"]) and not decisoes_ano:
+        fonte = f"ano {args.ano}" if args.ano else "os diretórios informados"
+        print(f"nada para desenhar: nenhum dado encontrado para {fonte}; informe --dir e/ou --ano", file=sys.stderr)
+        return 1
+    saida = args.saida or (registro.raiz / "painel.html")
+    caminho = painel_html.gravar(saida, painel_html.renderizar(casos=casos_dados, decisoes_ano=decisoes_ano))
+    print(f"Painel:     {caminho}")
+    return 0
+
+
 def _relatorio(args) -> int:
     esperados = ()
     if args.esperados:
@@ -220,7 +238,15 @@ def main(argv: list[str] | None = None) -> int:
     cr = sub.add_parser("carteira", help="simula a carteira que segue as decisões do ano (T05)")
     cr.add_argument("--ano", type=int, required=True, help="ano de data_corte das decisões")
     adicionar_opcoes_carteira(cr)
+    pn = sub.add_parser("painel", help="gera o painel HTML (caso e/ou consolidado anual) a partir de dados já gravados")
+    pn.add_argument("--dir", type=Path, action="append", default=[],
+                    help="diretório de `python -m agents run` (evidencias.json + analise-financeira.json); repetível")
+    pn.add_argument("--ano", type=int, help="ano de data_corte para a aba de consolidado anual")
+    pn.add_argument("--saida", type=Path, help="arquivo HTML de saída (padrão: <registro>/painel.html)")
     args = ap.parse_args(argv)
+
+    if args.comando == "painel":
+        return _painel(args, Registro(args.registro))
 
     if args.comando == "carteira":
         return 0 if carteira(args, Registro(args.registro)) else 1
