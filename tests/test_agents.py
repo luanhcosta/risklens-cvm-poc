@@ -1,19 +1,21 @@
-"""Testes offline da cadeia evidências (contrato v2.x) -> análise financeira. LLM sempre falso."""
+"""Testes offline da cadeia evidências (contrato v2.x) -> análise financeira (contrato `analise/` + LLM).
+
+LLM sempre falso. A saída da análise é sempre conferida com `analise.contrato.validar`.
+"""
 
 from __future__ import annotations
 
 import copy
-import hashlib
 import json
 import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
 
-from agents.financial import GROUPS, FinancialAnalysisAgent, parse_json_object
+from agents.financial import analisar_evidencias, merge_with_rules, parse_json_object, response_schema
 from agents.pipeline import build_llm, build_parser, resolve_document
-from evidencias import SCHEMA_VERSION as EVIDENCE_SCHEMA_VERSION
-from evidencias import llm, pipeline, taxonomia as tax
+from analise import contrato as contrato_analise, heuristica, regras
+from evidencias import llm, pipeline
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "poc" / "contratos" / "exemplos"
@@ -26,135 +28,147 @@ def example(name: str) -> dict:
     return json.loads((EXAMPLES / f"evidencias_{name}.json").read_text(encoding="utf-8"))
 
 
-def analysis_response(evidence: dict, ticker: str, **overrides) -> dict:
+def llm_answer(evidence: dict, **overrides) -> dict:
     first = evidence["evidencias"][0]["id"]
-    response = {
-        "evento": {"resumo": "Resumo do evento.", "evidencias": [first, "p1.s1", "ev999"]},
-        "ativos_afetados": [{"ticker": ticker, "mecanismo": "efeito no resultado"}, {"ticker": "XXXX3", "mecanismo": "inventado"}],
+    answer = {
+        "resumo": "Resumo escrito pelo LLM.",
+        "resumo_evidencias": [first, "p1.s1"],
         "direcao": "negativo",
-        "mecanismo": f"Mecanismo [{first}].",
+        "mecanismo": f"Mecanismo citando {first}.",
         "severidade_sugerida": "media",
-        "severidade_base": {"racional": "Leitura das evidências.", "evidencias": [first]},
-        "confianca": "media",
-        "incerteza": [],
-        "horizonte_dias_sugerido": 20,
-        "metodo_sugerido": "historico",
-        "afirmacoes": [{"texto": "Afirmação citada.", "evidencias": [first]}, {"texto": "Sem citação válida.", "evidencias": ["p1.s2"]}],
+        "severidade_racional": "Racional do LLM.",
+        "severidade_evidencias": [first, "ev999"],
+        "confianca": "alta",
+        "incerteza": ["Condição pendente."],
+        "afirmacoes": [{"texto": "Afirmação citada.", "evidencias": [first]},
+                       {"texto": "Afirmação sem id válido.", "evidencias": ["p1.s2"]}],
     }
-    response.update(overrides)
-    return response
+    answer.update(overrides)
+    return answer
 
 
-class FinancialAgentContractV2Tests(unittest.TestCase):
-    def run_agent(self, evidence: dict, ticker: str, responses: list) -> tuple[dict, llm.LLMFalso]:
-        fake = llm.LLMFalso(responses, modelo="fake-qwen")
-        return FinancialAnalysisAgent(fake).run(evidence, [{"ticker": ticker, "vigente_em": evidence["data_corte"]}]), fake
+def run(evidence: dict, ticker: str, answers: list) -> tuple[dict, list[str], llm.LLMFalso]:
+    fake = llm.LLMFalso(answers, modelo="fake-qwen")
+    output, errors = analisar_evidencias(evidence, [ticker], fake)
+    return output, errors, fake
 
-    def test_reads_the_three_contract_examples(self):
+
+class AnalysisOnAugustoContractTests(unittest.TestCase):
+    def test_three_examples_are_valid_in_the_analysis_contract(self):
         for name, ticker in CASES.items():
             with self.subTest(caso=name):
                 evidence = example(name)
-                ids = {row["id"] for row in evidence["evidencias"]}
-                analysis, fake = self.run_agent(evidence, ticker, [analysis_response(evidence, ticker)])
-
-                self.assertEqual(analysis["status"], "ok", analysis["motivo_status"])
-                self.assertFalse(analysis["evidencia_insuficiente"])
-                self.assertEqual(analysis["evento"]["classe"], evidence["evento_classe"]["codigos"])
-                self.assertEqual(analysis["evento"]["classe_taxonomia"], evidence["evento_classe"]["taxonomia"])
-                self.assertEqual(analysis["documento_ref"]["protocolo"], evidence["documento"]["protocolo"])
-                self.assertEqual(analysis["evidencias_ref"]["schema_version"], EVIDENCE_SCHEMA_VERSION)
-                # só ids v2.0 existentes sobrevivem; refs v1.0 e inventadas são descartadas
-                self.assertEqual(analysis["evento"]["evidencias"], [evidence["evidencias"][0]["id"]])
-                self.assertEqual(len(analysis["afirmacoes"]), 1)
-                self.assertEqual([row["ticker"] for row in analysis["ativos_afetados"]], [ticker])
-                cited = {row["evidencia"] for row in analysis["citacoes"]}
-                self.assertTrue(cited <= ids)
-                for row in analysis["citacoes"]:
-                    self.assertTrue(all("trecho" in segment for segment in row["segmentos"]))
-                self.assertEqual(analysis["limites"], evidence["lacunas"])
-                # o prompt leva a descrição e não o trecho literal
+                output, errors, fake = run(evidence, ticker, [llm_answer(evidence)])
+                self.assertEqual(errors, [])
+                self.assertEqual(output["status"], "ok")
+                self.assertEqual(output["agente"]["modelo"], "fake-qwen")
+                self.assertIsNotNone(output["agente"]["prompt_hash"])
+                # campos do LLM, filtrados pelo código
+                self.assertEqual(output["evento"]["resumo"], "Resumo escrito pelo LLM.")
+                self.assertEqual(output["evento"]["evidencias"], [evidence["evidencias"][0]["id"]])
+                self.assertEqual(output["afirmacoes"], [{"texto": "Afirmação citada.", "evidencias": [evidence["evidencias"][0]["id"]]}])
+                # campos garantidos por código vêm das regras do Augusto, não do LLM
+                group, secondary = regras.grupo_severidade(evidence["evento_classe"]["codigos"])
+                self.assertEqual((output["evento"]["grupo_severidade"], output["evento"]["grupos_secundarios"]), (group, secondary))
+                self.assertEqual(output["metodo_sugerido"], "parametrico")
+                self.assertEqual([row["ticker"] for row in output["ativos_afetados"]], [ticker])
+                self.assertEqual(output["avisos_herdados"], evidence["avisos"])
+                # o LLM só recebe a descrição; os trechos literais ficam fora do prompt
                 prompt = json.loads(fake.chamadas[0][0][1]["content"])
-                self.assertIn("descricao", prompt["evidencias"][0])
                 self.assertNotIn("segmentos", prompt["evidencias"][0])
+
+    def test_horizon_is_computed_by_code(self):
+        evidence = example("mrv")
+        output, errors, _ = run(evidence, "MRVE3", [llm_answer(evidence)])
+        days, default = regras.horizonte_dias(evidence["evidencias"], evidence["data_corte"])
+        expected = regras.HORIZONTE_PADRAO_DIAS[output["evento"]["grupo_severidade"]] if default else days
+        self.assertEqual((errors, output["horizonte_dias_sugerido"]), ([], expected))
 
     def test_direction_is_indeterminate_without_declared_impact(self):
         evidence = example("cosan")
         for row in evidence["evidencias"]:
             row["papeis"] = [role for role in row["papeis"] if role != "impacto_declarado"] or ["fato_evento"]
         evidence["lacunas"] = sorted(set(evidence["lacunas"]) | {"sem_impacto_declarado"})
-        analysis, _ = self.run_agent(evidence, "CSAN3", [analysis_response(evidence, "CSAN3")])
-        self.assertEqual(analysis["status"], "ok", analysis["motivo_status"])
-        self.assertEqual(analysis["direcao"], "indeterminado")
+        output, errors, _ = run(evidence, "CSAN3", [llm_answer(evidence, direcao="negativo")])
+        self.assertEqual((errors, output["direcao"]), ([], "indeterminado"))
 
-    def test_no_quantification_is_stated_in_severity_rationale(self):
-        evidence = example("cosan")
-        self.assertIn("sem_quantificacao", evidence["lacunas"])
-        analysis, _ = self.run_agent(evidence, "CSAN3", [analysis_response(evidence, "CSAN3")])
-        self.assertIn("magnitude vem das faixas do motor", analysis["severidade_base"]["racional"])
-
-    def test_fallbacks_use_descricao(self):
+    def test_confidence_is_never_high_with_inherited_warning_on_cited_evidence(self):
         evidence = example("mrv")
-        analysis, _ = self.run_agent(evidence, "MRVE3", [{}])
-        self.assertEqual(analysis["status"], "ok")
-        self.assertEqual(analysis["afirmacoes"][0]["texto"], evidence["evidencias"][0]["descricao"][:600])
-        self.assertEqual(analysis["afirmacoes"][0]["evidencias"], [evidence["evidencias"][0]["id"]])
+        warned = {aviso["evidencia"] for aviso in evidence["avisos"] if aviso["evidencia"]}
+        self.assertTrue(warned)
+        answer = llm_answer(evidence, confianca="alta", resumo_evidencias=sorted(warned))
+        output, errors, _ = run(evidence, "MRVE3", [answer])
+        self.assertEqual((errors, output["confianca"]), ([], "media"))
 
-    def test_rejects_contract_v1(self):
-        evidence = example("cosan")
-        evidence["schema_version"] = "1.0"
-        analysis, fake = self.run_agent(evidence, "CSAN3", [])
-        self.assertEqual(analysis["status"], "falha")
-        self.assertIn(EVIDENCE_SCHEMA_VERSION, analysis["motivo_status"])
-        self.assertEqual(fake.chamadas, [])
-
-    def test_rejects_bundle_outside_contract(self):
-        evidence = example("cosan")
-        evidence["evidencias"][0]["segmento_id"] = "p1.s1"
-        analysis, fake = self.run_agent(evidence, "CSAN3", [])
-        self.assertEqual(analysis["status"], "falha")
-        self.assertIn("segmento_id", analysis["motivo_status"])
-        self.assertEqual(fake.chamadas, [])
-
-    def test_not_ok_evidence_becomes_insufficient(self):
-        evidence = copy.deepcopy(example("cosan"))
-        evidence.update({"status": "texto_insuficiente", "motivo_status": "PDF-imagem", "evidencias": [], "lacunas": []})
-        evidence.pop("evento_classe")
-        analysis, fake = self.run_agent(evidence, "CSAN3", [])
-        self.assertEqual((analysis["status"], analysis["evidencia_insuficiente"]), ("evidencia_insuficiente", True))
-        self.assertEqual(analysis["motivo_status"], "PDF-imagem")
-        self.assertEqual(fake.chamadas, [])
-
-    def test_invalid_llm_answer_is_a_failure(self):
-        analysis, _ = self.run_agent(example("cosan"), "CSAN3", ["isto não é json"])
-        self.assertEqual(analysis["status"], "falha")
-
-    def test_every_taxonomy_code_has_a_group(self):
-        self.assertEqual(set(tax.carregar().codigos) - set(GROUPS), set())
-
-    def test_response_schema_restricts_ids_and_tickers(self):
+    def test_invalid_fields_fall_back_to_the_heuristic(self):
         evidence = example("tenda")
-        _, fake = self.run_agent(evidence, "TEND3", [analysis_response(evidence, "TEND3")])
+        output, errors, _ = run(evidence, "TEND3", [{"direcao": "muito ruim", "afirmacoes": "x"}])
+        base = heuristica.analisar(evidence["evidencias"], output["evento"]["grupo_severidade"], evidence["avisos"])
+        self.assertEqual(errors, [])
+        self.assertEqual(output["afirmacoes"], base["afirmacoes"])
+        self.assertEqual(output["severidade_sugerida"], base["severidade_sugerida"])
+        self.assertEqual(output["evento"]["resumo"], base["resumo"])
+
+    def test_llm_failure_is_a_valid_failure(self):
+        output, errors, _ = run(example("cosan"), "CSAN3", ["isto não é json"])
+        self.assertEqual((errors, output["status"], output["evento"]), ([], "falha", None))
+        self.assertIn("LLM", output["motivo_status"])
+
+    def test_evidence_v1_or_outside_contract_is_rejected_without_llm(self):
+        for change in ("v1", "campo_v1"):
+            with self.subTest(caso=change):
+                evidence = example("cosan")
+                if change == "v1":
+                    evidence["schema_version"] = "1.0"
+                else:
+                    evidence["evidencias"][0]["segmento_id"] = "p1.s1"
+                output, errors, fake = run(evidence, "CSAN3", [])
+                self.assertEqual((errors, output["status"], fake.chamadas), ([], "falha", []))
+
+    def test_not_ok_evidence_status_is_propagated(self):
+        evidence = copy.deepcopy(example("cosan"))
+        evidence.update({"status": "texto_insuficiente", "motivo_status": "PDF-imagem", "evidencias": [], "lacunas": [], "avisos": []})
+        evidence.pop("evento_classe")
+        output, errors, fake = run(evidence, "CSAN3", [])
+        self.assertEqual((errors, output["status"], output["motivo_status"], fake.chamadas), ([], "texto_insuficiente", "PDF-imagem", []))
+
+    def test_response_schema_restricts_ids(self):
+        evidence = example("tenda")
+        _, _, fake = run(evidence, "TEND3", [llm_answer(evidence)])
         schema = fake.chamadas[0][1]
-        ids = [row["id"] for row in evidence["evidencias"]]
-        self.assertEqual(schema["properties"]["evento"]["properties"]["evidencias"]["items"]["enum"], ids)
-        self.assertEqual(schema["properties"]["ativos_afetados"]["items"]["properties"]["ticker"]["enum"], ["TEND3"])
-        self.assertEqual(set(schema["required"]), set(schema["properties"]))
+        self.assertEqual(schema, response_schema([row["id"] for row in evidence["evidencias"]]))
+        self.assertEqual(set(schema["required"]), set(heuristica.analisar(evidence["evidencias"], "financeiro", [])))
+
+    def test_response_schema_bounds_the_output(self):
+        schema = response_schema(["ev1", "ev2"])
+        properties = schema["properties"]
+        self.assertEqual(properties["afirmacoes"]["maxItems"], 6)
+        self.assertEqual(properties["incerteza"]["maxItems"], 5)
+        self.assertEqual(properties["resumo_evidencias"]["maxItems"], 2)
+        for key in ("resumo", "mecanismo", "severidade_racional"):
+            self.assertIn("maxLength", properties[key])
+
+    def test_merge_keeps_only_valid_refs(self):
+        evidence = example("cosan")
+        base = heuristica.analisar(evidence["evidencias"], "outro", [])
+        merged = merge_with_rules({"severidade_evidencias": ["ev999"]}, base, evidence["evidencias"], [])
+        self.assertEqual(merged["severidade_evidencias"], base["severidade_evidencias"])
 
     def test_parse_json_object_with_markdown(self):
         self.assertEqual(parse_json_object('```json\n{"ok": true}\n```'), {"ok": True})
 
 
 class ChainTests(unittest.TestCase):
-    """O agente de evidências da Helena alimenta o agente financeiro, com o mesmo cliente de LLM."""
+    """O agente de evidências da Helena alimenta a análise, com o mesmo cliente de LLM."""
 
-    def test_evidence_pipeline_feeds_financial_agent(self):
+    def test_evidence_pipeline_feeds_analysis(self):
         reference = example("cosan")
         pages = json.loads((FIXTURES / "cosan_paginas.json").read_text(encoding="utf-8"))["paginas"]
         evidence_answer = json.loads((FIXTURES / "cosan_resposta_llm.json").read_text(encoding="utf-8"))
         with tempfile.TemporaryDirectory() as tmp:
             pdf = Path(tmp) / "doc.pdf"
             pdf.write_bytes(FAKE_PDF)
-            fake = llm.LLMFalso([evidence_answer, analysis_response(reference, "CSAN3")], modelo="fake-qwen")
+            fake = llm.LLMFalso([evidence_answer, llm_answer(reference)], modelo="fake-qwen")
             document = reference["documento"]
             evidence = pipeline.gerar_evidencias(
                 document["protocolo"], 1, reference["data_corte"], llm=fake, arquivo_local=pdf,
@@ -163,13 +177,12 @@ class ChainTests(unittest.TestCase):
                 manifesto=Path(tmp) / "sem_manifesto.sqlite",
                 extrator_texto=lambda _path: pages, extrator_layout=None,
             )
-            analysis = FinancialAnalysisAgent(fake).run(evidence, [{"ticker": "CSAN3", "vigente_em": reference["data_corte"]}])
+            output, errors = analisar_evidencias(evidence, ["CSAN3"], fake)
 
         self.assertEqual(evidence["status"], "ok")
-        self.assertEqual(analysis["status"], "ok", analysis["motivo_status"])
-        self.assertEqual(len(fake.chamadas), 2)
-        self.assertEqual(analysis["evento"]["classe"], evidence["evento_classe"]["codigos"])
-        self.assertEqual(analysis["documento_ref"]["sha256"], hashlib.sha256(FAKE_PDF).hexdigest())
+        self.assertEqual((errors, output["status"], len(fake.chamadas)), ([], "ok", 2))
+        self.assertEqual(output["evento"]["classe"], evidence["evento_classe"]["codigos"])
+        self.assertEqual(contrato_analise.validar(output, evidence), [])
 
 
 class OrchestrationTests(unittest.TestCase):

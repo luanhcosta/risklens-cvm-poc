@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/luanhcosta/risklens-cvm-poc/poc/contratos/analise_financeira.schema.json",
+  "title": "Saída do agente de análise financeira (v0.2)",
+  "description": "Fonte da verdade é analise-financeira.md (raiz do repositório). Este arquivo e o .md mudam juntos.",
+  "type": "object",
+  "required": [
+    "schema_version", "status", "motivo_status", "data_corte", "agente", "documento_ref",
+    "evento", "ativos_afetados", "direcao", "mecanismo", "severidade_sugerida", "severidade_base",
+    "confianca", "incerteza", "horizonte_dias_sugerido", "metodo_sugerido", "afirmacoes",
+    "limites", "avisos_herdados"
+  ],
+  "properties": {
+    "schema_version": {"const": "0.2"},
+    "status": {
+      "enum": ["ok", "evidencia_insuficiente", "texto_insuficiente", "formato_nao_suportado",
+               "falha", "evento_nao_reconhecido"]
+    },
+    "motivo_status": {"type": ["string", "null"]},
+    "data_corte": {"type": ["string", "null"]},
+    "agente": {
+      "type": "object",
+      "required": ["modelo", "prompt_hash", "duracao_ms"],
+      "properties": {
+        "modelo": {"type": "string", "minLength": 1},
+        "prompt_hash": {"type": ["string", "null"]},
+        "duracao_ms": {"type": ["object", "null"]}
+      }
+    },
+    "documento_ref": {
+      "type": "object",
+      "required": ["protocolo", "versao", "sha256"],
+      "properties": {
+        "protocolo": {"type": ["string", "null"]},
+        "versao": {"type": ["integer", "null"]},
+        "sha256": {"type": ["string", "null"]}
+      }
+    },
+    "evento": {
+      "type": ["object", "null"],
+      "properties": {
+        "classe": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 3},
+        "classe_taxonomia": {"type": "string"},
+        "grupo_severidade": {
+          "enum": ["societario_governanca", "m_and_a", "financeiro", "divida_liquidez",
+                   "valores_mobiliarios", "operacional", "juridico_regulatorio", "outro"]
+        },
+        "grupos_secundarios": {"type": "array", "items": {"type": "string"}},
+        "resumo": {"type": "string"},
+        "evidencias": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "ativos_afetados": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["ticker", "mecanismo"],
+        "properties": {
+          "ticker": {"type": "string", "minLength": 1},
+          "mecanismo": {"type": "string"}
+        }
+      }
+    },
+    "direcao": {"enum": ["negativo", "positivo", "misto", "indeterminado", null]},
+    "mecanismo": {"type": ["string", "null"]},
+    "severidade_sugerida": {"enum": ["baixa", "media", "alta", null]},
+    "severidade_base": {
+      "type": ["object", "null"],
+      "properties": {
+        "fonte": {"enum": ["quantitativa", "contextual", "mista"]},
+        "racional": {"type": "string"},
+        "razao": {"type": ["object", "null"]},
+        "evidencias": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "confianca": {"enum": ["baixa", "media", "alta", null]},
+    "incerteza": {"type": "array", "items": {"type": "string"}},
+    "horizonte_dias_sugerido": {"type": ["integer", "null"], "minimum": 0},
+    "metodo_sugerido": {"enum": ["parametrico", "historico", "sugerido_ia", null]},
+    "afirmacoes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["texto", "evidencias"],
+        "properties": {
+          "texto": {"type": "string", "minLength": 1},
+          "evidencias": {"type": "array", "items": {"type": "string"}, "minItems": 1}
+        }
+      }
+    },
+    "limites": {"type": "array", "items": {"type": "string"}},
+    "avisos_herdados": {"type": "array", "items": {"type": "object"}}
+  }
+}

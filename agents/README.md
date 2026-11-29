@@ -2,26 +2,31 @@
 
 ```text
 documento IPE já baixado (PDF)
-    -> agente de evidências      evidencias/          contrato v2.1 (poc/contratos/evidencias.md)
-    -> agente de análise financeira   agents/financial.py   schema 0.2
+    -> agente de evidências            evidencias/                     contrato v2.1 (poc/contratos/evidencias.md)
+    -> agente de análise financeira    analise/ + agents/financial.py  contrato v0.2 (analise-financeira.md)
     -> validador determinístico e fluxo de decisão (docs/fluxo-decisao/)
 ```
 
-- **Agente de evidências:** pacote [`evidencias/`](../evidencias/). O contrato, a metodologia e a taxonomia de eventos são os de [`poc/contratos/`](../poc/contratos/): [`evidencias.md`](../poc/contratos/evidencias.md), [`evidencias.schema.json`](../poc/contratos/evidencias.schema.json), [`taxonomia_evento.json`](../poc/contratos/taxonomia_evento.json) e [`plano_evidencias.md`](../poc/contratos/plano_evidencias.md).
-- **Agente de análise financeira:** [`financial.py`](financial.py). Consome a saída v2.1 do agente de evidências.
-- **Orquestração:** [`pipeline.py`](pipeline.py). Resolve documento, data de corte e ativos candidatos, chama os dois agentes com o mesmo endpoint e grava os JSONs.
+- **Agente de evidências:** pacote [`evidencias/`](../evidencias/). Contrato, metodologia e taxonomia em [`poc/contratos/`](../poc/contratos/): [`evidencias.md`](../poc/contratos/evidencias.md), [`evidencias.schema.json`](../poc/contratos/evidencias.schema.json), [`taxonomia_evento.json`](../poc/contratos/taxonomia_evento.json) e [`plano_evidencias.md`](../poc/contratos/plano_evidencias.md).
+- **Agente de análise financeira:** o contrato, as regras de código e a validação são os do pacote [`analise/`](../analise/), descritos em [`analise-financeira.md`](../analise-financeira.md) e [`analise_financeira.schema.json`](../poc/contratos/analise_financeira.schema.json). [`financial.py`](financial.py) é o analisador por LLM que entra em `analise.pipeline.gerar_analise(..., analisador=...)` no lugar da heurística de teste (`analise/heuristica.py`).
+- **Orquestração:** [`pipeline.py`](pipeline.py). Resolve documento, data de corte e ativos candidatos, chama as duas etapas com o mesmo endpoint, valida a saída da análise com `analise.contrato.validar` e grava os JSONs.
 
-## Como a análise lê as evidências (contrato v2.1)
+## Divisão de responsabilidades na análise
 
-- Valida a entrada com o JSON Schema e as regras semânticas do contrato (`evidencias.contrato`). Entrada v1.0 ou fora do contrato devolve `status = falha` sem chamar o LLM.
-- `status != ok` nas evidências vira `status = evidencia_insuficiente` e `evidencia_insuficiente = true`, com o `motivo_status` herdado.
-- O prompt recebe, por evidência, `id`, `papeis`, `descricao`, `valores` (com `explicito`), `datas` e os códigos de aviso da própria evidência. Os `segmentos[].trecho` ficam fora do prompt: são prova, não leitura (seção 8 do contrato).
-- Toda citação é pelo `id` (`ev1`…). Ids inexistentes são descartados pelo código.
-- `evento.classe` é cópia de `evento_classe.codigos`; `grupo_severidade` vem do mapeamento `GROUPS`, que cobre todos os códigos da taxonomia.
-- Sem `impacto_declarado`, a direção é forçada para `indeterminado`. Com `sem_quantificacao` ou `sem_valor_financeiro`, o racional da severidade registra que a magnitude vem do motor.
-- `citacoes[]` traz, para cada evidência citada, os `segmentos` de apoio (página e offsets), achados por código a partir dos números e das datas da descrição; **podem vir vazios** (descrição sem número nem data).
-- A resposta é pedida com um JSON Schema montado por chamada (ids `ev{n}` e tickers candidatos como enum), aplicado pelo servidor com `response_format: json_schema`. O código valida tudo de novo depois.
-- `evidencias_ref` registra `schema_version`, modelo e `prompt_hash` do agente de evidências.
+| Quem decide | Campos |
+|---|---|
+| Código (`analise/regras.py` e `analise/pipeline.py`) | `evento.classe` e `classe_taxonomia` (cópia de `evento_classe`), `grupo_severidade` e `grupos_secundarios`, `horizonte_dias_sugerido` (datas de `prazo` ou padrão por grupo), `metodo_sugerido = parametrico`, `ativos_afetados` (todos os candidatos), `limites`, `avisos_herdados`, propagação de `status` |
+| LLM (`agents/financial.py`) | `evento.resumo` e suas evidências, `direcao`, `mecanismo`, `severidade_sugerida`, `severidade_base.racional` e suas evidências, `confianca`, `incerteza`, `afirmacoes` |
+
+Regras aplicadas por código sobre a resposta do LLM:
+
+- a entrada é validada com o JSON Schema e as regras do contrato de evidências (`evidencias.contrato`); v1.0 ou fora do contrato vira `status = falha` sem chamar o LLM;
+- o prompt recebe, por evidência, `id`, `papeis`, `descricao`, `valores` (com `explicito`), `datas` e os avisos da própria evidência; os `segmentos[].trecho` ficam fora do prompt (no v2.1 são trechos de apoio achados por código a partir dos números e datas da descrição, e podem vir vazios);
+- a resposta é pedida com um JSON Schema montado por chamada (ids `ev{n}` como enum), aplicado pelo servidor com `response_format: json_schema`;
+- ids inexistentes são descartados e afirmação sem id válido não entra;
+- sem `impacto_declarado`, a direção é `indeterminado`; nunca `confianca = alta` com aviso herdado sobre evidência citada;
+- campo ausente ou inválido na resposta cai no valor da heurística do Augusto;
+- falha do LLM vira `status = falha`, e a saída continua válida no contrato.
 
 ## Executar na PGX
 
@@ -66,7 +71,7 @@ Resultados em `--output-dir` (padrão `outputs/agents-demo/`):
 input.json                     documento, data de corte e ativos candidatos
 evidencias.json                saída do agente de evidências (contrato v2.1)
 evidencias-diagnostico.json    cobertura, rejeições e tentativas (log do harness, fora do contrato)
-analise-financeira.json        saída da análise (schema 0.2)
+analise-financeira.json        saída da análise (contrato v0.2 de analise-financeira.md)
 ```
 
 ## Limites desta versão
@@ -75,3 +80,4 @@ analise-financeira.json        saída da análise (schema 0.2)
 - Documentos acima de ~120 mil caracteres ficam fora da chamada única do agente de evidências e devolvem `falha`.
 - O Qwen3.5-0.8B é suficiente para validar a análise financeira. No agente de evidências ele falhou na v2.0 (copiava frases inteiras nas âncoras e estourava `max_tokens`); a v2.1 tira as âncoras e limita a saída, mas **ainda não foi testada com esse modelo**. A escolha do modelo segue o bake-off de [`plano_evidencias.md`](../poc/contratos/plano_evidencias.md).
 - O validador determinístico (T01 de `docs/fluxo-decisao/`) ainda é uma etapa posterior.
+- Os horizontes padrão e o mapeamento de grupos são provisórios (seção 9 de `analise-financeira.md`).
