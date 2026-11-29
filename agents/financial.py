@@ -212,7 +212,7 @@ def merge_with_rules(raw: dict, base: dict, evidencias: list[dict], avisos: list
 
 
 def analisar_evidencias(evidence_bundle: dict, tickers: list[str], llm: ClienteLLM) -> tuple[dict, list[str]]:
-    """Etapa de análise da cadeia: saída v2.0 do agente de evidências -> saída do contrato `analise/` (v0.2).
+    """Etapa de análise da cadeia: saída v2.x do agente de evidências -> saída do contrato `analise/` (v0.2).
 
     Devolve `(saida, erros_de_contrato)`. Entrada fora do contrato de evidências e falha do LLM viram
     `status = falha` pelo próprio `gerar_analise`, para que a saída continue válida no contrato da análise.
@@ -232,7 +232,7 @@ def analisar_evidencias(evidence_bundle: dict, tickers: list[str], llm: ClienteL
 
     input_errors = entrada_fora_do_contrato(evidence_bundle)
     if input_errors:
-        output = failure("evidências fora do contrato v2.0: " + "; ".join(input_errors[:5]))
+        output = failure(f"evidências fora do contrato v{EVIDENCE_SCHEMA_VERSION}: " + "; ".join(input_errors[:5]))
     else:
         try:
             output = gerar_analise(evidence_bundle, tickers, analisador=analyzer)

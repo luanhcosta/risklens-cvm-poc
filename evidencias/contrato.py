@@ -1,4 +1,4 @@
-"""Validação da saída contra o contrato v2.0: JSON Schema + regras semânticas que o schema não expressa."""
+"""Validação da saída contra o contrato v2.1: JSON Schema + regras semânticas que o schema não expressa."""
 
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ def erros_semanticos(saida: dict) -> list[str]:
         eid = ev["id"]
         for campo in CAMPOS_PROIBIDOS_EVIDENCIA:
             if campo in ev:
-                erros.append(f"{eid}: campo fora do contrato v2.0: {campo}")
+                erros.append(f"{eid}: campo fora do contrato v2.1: {campo}")
         segs = ev["segmentos"]
         textos = [s["trecho"] for s in segs]
         ultimo_fim: dict[int, int] = {}
@@ -82,7 +82,6 @@ def erros_semanticos(saida: dict) -> list[str]:
                 erros.append(f"{eid}: data {d['texto']!r} não está no segmento {d['segmento']}")
             if d["posterior_ao_corte"] != (d["iso"] > corte):
                 erros.append(f"{eid}: posterior_ao_corte inconsistente para {d['iso']}")
-        erros += [f"{eid}: {p}" for p in rules.conferir_descricao(ev["descricao"], textos)]
 
     avisados = {(a["evidencia"], a["detalhe"].split(" ")[0]) for a in saida["avisos"]
                 if a["codigo"] == "data_citada_posterior_ao_corte"}
@@ -121,9 +120,11 @@ def _erros_evento_classe(saida: dict) -> list[str]:
 
 
 def erros_contra_paginas(saida: dict, textos_paginas: list[str]) -> list[str]:
-    """Confere cada segmento contra o texto normalizado das páginas: texto_pagina[ini:fim] == trecho."""
+    """Confere cada segmento contra o texto normalizado das páginas (texto_pagina[ini:fim] == trecho) e todo número
+    e toda data da descrição contra o texto do documento."""
     erros = []
     for ev in saida["evidencias"]:
+        erros += [f"{ev['id']}: {p}" for p in rules.conferir_descricao(ev["descricao"], [" ".join(textos_paginas)])]
         for k, s in enumerate(ev["segmentos"]):
             if not 1 <= s["pagina"] <= len(textos_paginas):
                 erros.append(f"{ev['id']}.segmento{k}: página {s['pagina']} inexistente")

@@ -1,7 +1,8 @@
-"""Pipeline do agente: (protocolo, versão, data_corte) -> JSON do contrato v2.0.
+"""Pipeline do agente: (protocolo, versão, data_corte) -> JSON do contrato v2.1.
 
-O LLM lê o documento inteiro e cria as evidências (extrator.py). O código faz o resto: corpus, extração de texto,
-tabelas, localização dos trechos, conferência da descrição, `valores`, `datas`, `lacunas`, `avisos` e `status`.
+O LLM lê o documento inteiro e escreve as evidências, só descrições (extrator.py). O código faz o resto: corpus,
+extração de texto, tabelas, conferência da descrição, trechos de apoio (apoio.py), `valores`, `datas`, `lacunas`,
+`avisos` e `status`.
 O pipeline nunca levanta por problema de documento ou de LLM: devolve `status != ok` com `motivo_status`.
 """
 
@@ -118,8 +119,11 @@ def gerar_evidencias(
             paginas_layout = None
     tabelas = segment.tabelas_detectadas(paginas, paginas_layout)
     textos_paginas = [extract.texto_pagina(p) for p in paginas]
+    candidatos = segment.segmentar(paginas, paginas_layout=paginas_layout)   # frases e tabelas do corpo, em português
+    total_caracteres = sum(len(t) for t in textos_paginas)
+    max_tokens = agente_llm.max_tokens_para(total_caracteres)
     duracao["extracao"] = ms(inicio)
-    if sum(len(t) for t in textos_paginas) > MAX_CARACTERES_DOCUMENTO:
+    if total_caracteres > MAX_CARACTERES_DOCUMENTO:
         return encerrar(doc, "falha", f"documento com mais de {MAX_CARACTERES_DOCUMENTO} caracteres: fora da chamada "
                                       "única da POC (documento longo)", avisos)
 
@@ -127,7 +131,8 @@ def gerar_evidencias(
                                             [(t["pagina"], t["layout"]) for t in tabelas if t["layout"]])
     inicio = time.perf_counter()
     try:
-        resultado = agente_llm.extrair(llm, mensagens, taxonomia, textos_paginas)
+        resultado = agente_llm.extrair(llm, mensagens, taxonomia, candidatos, textos_paginas=textos_paginas,
+                                          max_tokens=max_tokens)
     except LLMErro as exc:
         duracao["llm"] = ms(inicio)
         return encerrar(doc, "falha", str(exc), avisos)
@@ -161,6 +166,7 @@ def gerar_evidencias(
     duracao["verificacao"] = ms(inicio)
 
     log.update({"tentativas": resultado.tentativas, "reparos": resultado.reparos, "rejeitadas": resultado.rejeitadas,
+                "respostas_cortadas": resultado.respostas_cortadas, "max_tokens_pedido": max_tokens,
                 "classe_origem": resultado.classe_origem,
                 "descricao_outro": resultado.descricao_outro,
                 "cobertura": diag.cobertura(paginas, evidencias, data_corte), "duracao_ms": dict(duracao)})

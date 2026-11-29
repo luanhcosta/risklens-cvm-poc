@@ -1,4 +1,4 @@
-"""Testes offline da cadeia evidências (contrato v2.0) -> análise financeira (contrato `analise/` + LLM).
+"""Testes offline da cadeia evidências (contrato v2.x) -> análise financeira (contrato `analise/` + LLM).
 
 LLM sempre falso. A saída da análise é sempre conferida com `analise.contrato.validar`.
 """

@@ -1,8 +1,8 @@
 """LLM falso HEURÍSTICO: régua de teste para rodar o pipeline em documentos reais sem endpoint.
 
-NÃO é o agente entregue e não mede a qualidade de nenhum modelo: ele só devolve, no formato da resposta v2.0,
+NÃO é o agente entregue e não mede a qualidade de nenhum modelo: ele só devolve, no formato da resposta (só `papeis` e `descricao`),
 uma extração mecânica (uma evidência por frase com valor ou data, mais as duas primeiras frases do corpo). Serve
-para exercitar o pipeline inteiro (âncoras, conferência da descrição, valores, datas, lacunas, avisos, cobertura)
+para exercitar o pipeline inteiro (conferência da descrição, trechos de apoio, valores, datas, lacunas, avisos, cobertura)
 em PDFs reais e para injetar falhas controladas que exercitam reparo, descarte e fallback.
 
 Mesma interface do `LLMFalso` (`completar(mensagens, schema)`). O cortador de frases (`segment.cortes_de_sentenca`)
@@ -13,23 +13,23 @@ Falhas injetáveis (`falhas`), todas desligadas por padrão:
 | chave               | efeito                                                                                          |
 |---------------------|-------------------------------------------------------------------------------------------------|
 | `json_invalido`     | as N primeiras chamadas (fora reparo) devolvem texto que não é JSON                             |
+| `resposta_cortada`  | as N chamadas seguintes devolvem JSON cortado, com `finish_reason = length`                     |
 | `classe_invalida`   | as N chamadas seguintes devolvem um código de classe fora da taxonomia                          |
-| `ancora_inexistente`| as N primeiras evidências recebem um começo de âncora que não existe na página                  |
-| `numero_inventado`  | as N evidências seguintes ganham, na descrição, um número que não está nos trechos              |
-| `pagina_inexistente`| as N evidências seguintes citam uma página que o documento não tem                              |
+| `numero_inventado`  | as N primeiras evidências ganham, na descrição, um número que não está no documento             |
+| `evidencias_demais` | a resposta traz N evidências a mais que o limite do schema                                      |
 | `reparo_corrige`    | (bool, padrão True) o reparo devolve as versões corretas; False devolve as mesmas, com erro     |
 """
 
 from __future__ import annotations
 
+import json
 import re
 
 from . import extrator, rules, segment
 from .llm import LLMFalso
 
-FALHAS_PADRAO: dict = {"json_invalido": 0, "classe_invalida": 0, "ancora_inexistente": 0, "numero_inventado": 0,
-                       "pagina_inexistente": 0, "reparo_corrige": True}
-PALAVRAS_ANCORA = 8
+FALHAS_PADRAO: dict = {"json_invalido": 0, "resposta_cortada": 0, "classe_invalida": 0, "numero_inventado": 0,
+                       "evidencias_demais": 0, "reparo_corrige": True}
 MIN_PALAVRAS_CORPO = 8       # frase de abertura precisa ter corpo (título e assinatura não contam)
 N_FRASES_DE_ABERTURA = 2
 CORTE_FICTICIO = "9999-12-31"  # só para reconhecer datas: o falso não conhece a data de corte
@@ -56,13 +56,6 @@ def _assunto_do_prompt(mensagens: list[dict]) -> str:
     return m.group(1).strip() if m else ""
 
 
-def _ancoras(trecho: str) -> tuple[str, str]:
-    palavras = trecho.split()
-    if len(palavras) <= PALAVRAS_ANCORA:
-        return " ".join(palavras), " ".join(palavras)
-    return " ".join(palavras[:PALAVRAS_ANCORA]), " ".join(palavras[-PALAVRAS_ANCORA:])
-
-
 def _cortar_descricao(trecho: str) -> str:
     if len(trecho) <= extrator.MAX_DESCRICAO:
         return trecho
@@ -80,14 +73,22 @@ def frases_da_pagina(texto: str) -> list[tuple[int, int]]:
     return saida
 
 
+_CADASTRO = re.compile(r"\b(CNPJ|NIRE)\b", re.I)
+
+
+def _ruido(trecho: str) -> bool:
+    """Cabeçalho cadastral e linha de local e data: o prompt manda o LLM ignorá-los, e o falso também."""
+    return bool(_CADASTRO.search(trecho) or segment.RODAPE.match(trecho))
+
+
 def extracao_mecanica(paginas: list[str]) -> list[dict]:
-    """Evidências LIMPAS (sem falha injetada), em ordem de documento, cada uma com os campos da resposta do LLM
-    (`papeis`, `descricao`, `segmentos`) e o trecho de origem em `_trecho`/`_pagina` (uso interno do falso)."""
-    candidatas, abertura = [], 0
-    for n, texto in enumerate(paginas, 1):
+    """Evidências LIMPAS (sem falha injetada), em ordem de documento, cada uma com `papeis` e `descricao` (a própria
+    frase, até `MAX_DESCRICAO` caracteres). No máximo `MAX_EVIDENCIAS`, como o schema."""
+    evidencias, abertura = [], 0
+    for texto in paginas:
         for a, b in frases_da_pagina(texto):
             trecho = texto[a:b]
-            if segment.idioma_do_texto(trecho) == "en":
+            if segment.idioma_do_texto(trecho) == "en" or _ruido(trecho):
                 continue
             tem_valor = bool(rules.extrair_valores(trecho))
             tem_data = bool(rules.extrair_datas(trecho, CORTE_FICTICIO))
@@ -95,14 +96,9 @@ def extracao_mecanica(paginas: list[str]) -> list[dict]:
             if eh_abertura:
                 abertura += 1
             if tem_valor or tem_data or eh_abertura:
-                candidatas.append((n, a, trecho, tem_valor))
-    evidencias = []
-    for n, _, trecho, tem_valor in candidatas:
-        inicio, fim = _ancoras(trecho)
-        evidencias.append({"papeis": ["quantificacao" if tem_valor else "fato_evento"],
-                           "descricao": _cortar_descricao(trecho),
-                           "segmentos": [{"pagina": n, "inicio": inicio, "fim": fim}]})
-    return evidencias
+                evidencias.append({"papeis": ["quantificacao" if tem_valor else "fato_evento"],
+                                   "descricao": _cortar_descricao(trecho)})
+    return evidencias[:extrator.MAX_EVIDENCIAS]
 
 
 class LLMFalsoHeuristico(LLMFalso):
@@ -117,24 +113,19 @@ class LLMFalsoHeuristico(LLMFalso):
         super().__init__(self._responder, modelo)
 
     # ------------------------------------------------------------------------------------------ falhas
-    def _com_falha(self, limpas: list[dict], n_paginas: int) -> list[dict]:
+    def _com_falha(self, limpas: list[dict]) -> list[dict]:
         f = self.falhas
-        i1 = f["ancora_inexistente"]
-        i2 = i1 + f["numero_inventado"]
-        i3 = i2 + f["pagina_inexistente"]
         emitidas = []
         for k, limpa in enumerate(limpas):
-            ev = {**limpa, "segmentos": [dict(s) for s in limpa["segmentos"]]}
-            if k < i1:
-                ev["segmentos"][0]["inicio"] = "palavras que nunca aparecem neste documento em nenhuma página"
-            elif k < i2:
+            ev = dict(limpa)
+            if k < f["numero_inventado"]:
                 # sem estourar o limite do schema (senão a resposta inteira seria recusada, não só a evidência)
                 base = ev["descricao"].rstrip()[:extrator.MAX_DESCRICAO - len(NUMERO_INVENTADO)].rsplit(" ", 1)[0]
                 ev["descricao"] = base + NUMERO_INVENTADO
-            elif k < i3:
-                ev["segmentos"][0]["pagina"] = n_paginas + 1
             emitidas.append(ev)
             self._emitidas.append((limpa, ev))
+        if f["evidencias_demais"] and emitidas:
+            emitidas += [dict(emitidas[-1]) for _ in range(f["evidencias_demais"] + extrator.MAX_EVIDENCIAS - len(emitidas))]
         return emitidas
 
     # ------------------------------------------------------------------------------------------ resposta
@@ -149,13 +140,15 @@ class LLMFalsoHeuristico(LLMFalso):
         f = self.falhas
         if i < f["json_invalido"]:
             return "isto não é um objeto JSON"
-        paginas = paginas_do_prompt(mensagens)
         if self._cache is None:
-            self._cache = self._com_falha(extracao_mecanica(paginas), len(paginas))
-        evidencias = self._cache
+            self._cache = self._com_falha(extracao_mecanica(paginas_do_prompt(mensagens)))
         assunto = _assunto_do_prompt(mensagens)[:80] or "evento não classificado pelo LLM falso"
-        if i < f["json_invalido"] + f["classe_invalida"]:
-            classe = {"codigos": ["codigo_fora_da_taxonomia"]}
-        else:
-            classe = {"codigos": ["outro"], "descricao_outro": assunto}
-        return {"evento_classe": classe, "evidencias": evidencias}
+        if i < f["json_invalido"] + f["resposta_cortada"]:
+            self.ultimo_finish_reason = "length"
+            corpo = json.dumps({"evento_classe": {"codigos": ["outro"], "descricao_outro": assunto},
+                                "evidencias": self._cache}, ensure_ascii=False)
+            return corpo[: len(corpo) // 2]      # JSON quebrado no meio, como uma resposta que estourou o limite
+        classe = ({"codigos": ["codigo_fora_da_taxonomia"]}
+                  if i < f["json_invalido"] + f["resposta_cortada"] + f["classe_invalida"]
+                  else {"codigos": ["outro"], "descricao_outro": assunto})
+        return {"evento_classe": classe, "evidencias": self._cache}

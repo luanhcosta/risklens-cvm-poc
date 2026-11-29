@@ -99,24 +99,27 @@ class Medidor:
         self.modelo = getattr(interno, "modelo", "desconhecido")
         self.chamadas = 0
         self.prompt_chars = None   # tamanho do prompt da 1ª chamada (o documento inteiro)
+        self.max_tokens_pedido = None  # limite de saída pedido na 1ª chamada
         self.entrada_chars = 0     # soma de todas as chamadas (inclui reparos e retentativas)
         self.saida_chars = 0
 
-    def completar(self, mensagens: list[dict], schema: dict | None = None) -> str:
+    @property
+    def ultimo_finish_reason(self):
+        return getattr(self.interno, "ultimo_finish_reason", None)
+
+    def completar(self, mensagens: list[dict], schema: dict | None = None, max_tokens: int | None = None) -> str:
         tam = sum(len(m["content"]) for m in mensagens)
         self.chamadas += 1
         self.prompt_chars = tam if self.prompt_chars is None else self.prompt_chars
+        self.max_tokens_pedido = max_tokens if self.chamadas == 1 else self.max_tokens_pedido
         self.entrada_chars += tam
-        resposta = self.interno.completar(mensagens, schema)
+        resposta = self.interno.completar(mensagens, schema, **({"max_tokens": max_tokens} if max_tokens else {}))
         self.saida_chars += len(resposta)
         return resposta
 
 
 def categoria_do_erro(erro: str) -> str:
-    for trecho, categoria in (("nao_encontrada", "ancora_inexistente"), ("ambigua", "ancora_ambigua"),
-                              ("invalida", "ancora_invalida"), ("está em inglês", "trecho_em_ingles"),
-                              ("não existe (o documento tem", "pagina_inexistente"),
-                              ("da descrição não aparece", "descricao_numero_ou_data"),
+    for trecho, categoria in (("da descrição não aparece", "descricao_numero_ou_data"),
                               ("o reparo veio inválido", "reparo_invalido")):
         if trecho in erro:
             return categoria
@@ -170,6 +173,7 @@ def avaliar_documento(entrada: dict, fabrica_llm: Callable[[], object], **extra)
         "sha256": saida["documento"].get("sha256"),
         "n_evidencias": len(saida["evidencias"]),
         "tentativas": log.get("tentativas"), "reparos": log.get("reparos"),
+        "respostas_cortadas": log.get("respostas_cortadas"), "max_tokens_pedido": medidor.max_tokens_pedido,
         "n_rejeitadas": len(rejeitadas),
         "motivos_rejeicao": _contar(categoria_do_erro(e) for r in rejeitadas for e in r["erros"]),
         "rejeitadas": rejeitadas,
@@ -222,6 +226,7 @@ def agregar(docs: list[dict]) -> dict:
         "llm": {"documentos_com_chamada": len(com_llm), "chamadas": sum(d["chamadas_llm"] for d in com_llm),
                 "tentativas_formato": sum(d["tentativas"] or 0 for d in com_llm),
                 "reparos": sum(d["reparos"] or 0 for d in com_llm),
+                "respostas_cortadas": sum(d.get("respostas_cortadas") or 0 for d in com_llm),
                 "documentos_com_reparo": sum(1 for d in com_llm if d["reparos"]),
                 "evidencias_rejeitadas": rejeitadas,
                 "taxa_rejeicao": round(rejeitadas / (rejeitadas + finais), 4) if rejeitadas + finais else None,
@@ -303,7 +308,8 @@ def renderizar_md(resultado: dict) -> str:
     linhas += ["", "## Agregado", "", "| métrica | valor |", "|---|---|",
                f"| status | {ag['por_status']} |",
                f"| evidências por documento ok | {ag['evidencias_por_documento_ok']} |",
-               f"| chamadas / tentativas de formato / reparos | {ll['chamadas']} / {ll['tentativas_formato']} / {ll['reparos']} |",
+               f"| chamadas / tentativas de formato / reparos / respostas cortadas | {ll['chamadas']} / {ll['tentativas_formato']} / "
+               f"{ll['reparos']} / {ll['respostas_cortadas']} |",
                f"| evidências rejeitadas (taxa) | {ll['evidencias_rejeitadas']} ({_pct(ll['taxa_rejeicao'])}) |",
                f"| motivos de rejeição | {ll['motivos_rejeicao']} |",
                f"| cobertura (média por doc / global) | {_pct(c['taxa_media_por_documento'])} / {_pct(c['taxa_global'])} "
@@ -368,7 +374,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--indice", type=Path, help="JSON com arquivo, protocolo, versao, data_corte e metadados")
     ap.add_argument("--data-corte-padrao", help="AAAA-MM-DD, para PDFs fora do índice")
     ap.add_argument("--saida", type=Path, default=SAIDA_PADRAO, help="diretório de saída (padrão: tmp/eval)")
-    ap.add_argument("--falhas", help='JSON de falhas a injetar no LLM falso, ex.: \'{"ancora_inexistente": 1}\'')
+    ap.add_argument("--falhas", help='JSON de falhas a injetar no LLM falso, ex.: \'{"numero_inventado": 1}\'')
     ap.add_argument("--real", action="store_true",
                     help="usa o cliente real do config (SÓ com o endpoint no ar e combinado com quem responde pelo agente)")
     ap.add_argument("--config", type=Path, default=modulo_llm.CONFIG_PADRAO, help="config do endpoint (com --real)")

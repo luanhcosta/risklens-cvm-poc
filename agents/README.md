@@ -2,7 +2,7 @@
 
 ```text
 documento IPE já baixado (PDF)
-    -> agente de evidências            evidencias/                     contrato v2.0 (poc/contratos/evidencias.md)
+    -> agente de evidências            evidencias/                     contrato v2.1 (poc/contratos/evidencias.md)
     -> agente de análise financeira    analise/ + agents/financial.py  contrato v0.2 (analise-financeira.md)
     -> validador determinístico e fluxo de decisão (docs/fluxo-decisao/)
 ```
@@ -21,7 +21,7 @@ documento IPE já baixado (PDF)
 Regras aplicadas por código sobre a resposta do LLM:
 
 - a entrada é validada com o JSON Schema e as regras do contrato de evidências (`evidencias.contrato`); v1.0 ou fora do contrato vira `status = falha` sem chamar o LLM;
-- o prompt recebe, por evidência, `id`, `papeis`, `descricao`, `valores` (com `explicito`), `datas` e os avisos da própria evidência; os `segmentos[].trecho` ficam fora do prompt;
+- o prompt recebe, por evidência, `id`, `papeis`, `descricao`, `valores` (com `explicito`), `datas` e os avisos da própria evidência; os `segmentos[].trecho` ficam fora do prompt (no v2.1 são trechos de apoio achados por código a partir dos números e datas da descrição, e podem vir vazios);
 - a resposta é pedida com um JSON Schema montado por chamada (ids `ev{n}` como enum), aplicado pelo servidor com `response_format: json_schema`;
 - ids inexistentes são descartados e afirmação sem id válido não entra;
 - sem `impacto_declarado`, a direção é `indeterminado`; nunca `confianca = alta` com aviso herdado sobre evidência citada;
@@ -69,7 +69,7 @@ Resultados em `--output-dir` (padrão `outputs/agents-demo/`):
 
 ```text
 input.json                     documento, data de corte e ativos candidatos
-evidencias.json                saída do agente de evidências (contrato v2.0)
+evidencias.json                saída do agente de evidências (contrato v2.1)
 evidencias-diagnostico.json    cobertura, rejeições e tentativas (log do harness, fora do contrato)
 analise-financeira.json        saída da análise (contrato v0.2 de analise-financeira.md)
 ```
@@ -78,6 +78,6 @@ analise-financeira.json        saída da análise (contrato v0.2 de analise-fina
 
 - OCR não está habilitado: PDF escaneado devolve `texto_insuficiente`.
 - Documentos acima de ~120 mil caracteres ficam fora da chamada única do agente de evidências e devolvem `falha`.
-- O Qwen3.5-0.8B é suficiente para validar a análise financeira, mas não o agente de evidências: em PDF real ele entra em repetição e estoura `max_tokens` na resposta v2.0, que devolve `falha`. A escolha do modelo segue o bake-off de [`plano_evidencias.md`](../poc/contratos/plano_evidencias.md).
+- O Qwen3.5-0.8B é suficiente para validar a análise financeira. No agente de evidências ele falhou na v2.0 (copiava frases inteiras nas âncoras e estourava `max_tokens`); a v2.1 tira as âncoras e limita a saída, mas **ainda não foi testada com esse modelo**. A escolha do modelo segue o bake-off de [`plano_evidencias.md`](../poc/contratos/plano_evidencias.md).
 - O validador determinístico (T01 de `docs/fluxo-decisao/`) ainda é uma etapa posterior.
 - Os horizontes padrão e o mapeamento de grupos são provisórios (seção 9 de `analise-financeira.md`).
