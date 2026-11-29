@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from evidencias import ancoras, dev, eval as harness, extract, extrator, llm, pipeline, segment, taxonomia as tax
+from evidencias import apoio, dev, eval as harness, extract, extrator, llm, pipeline, segment, taxonomia as tax
 
 RAIZ = Path(__file__).resolve().parents[1]
 FIXTURES = RAIZ / "tests" / "fixtures" / "evidencias"
@@ -70,18 +70,29 @@ class HeuristicoTest(unittest.TestCase):
         msgs = extrator.montar_mensagens(tax.carregar(), ["primeira página.", "", "terceira página."], None, None)
         self.assertEqual(dev.paginas_do_prompt(msgs), ["primeira página.", "", "terceira página."])
 
-    def test_ancoras_recuperam_exatamente_a_frase(self):
+    def test_so_papeis_e_descricao_e_cada_descricao_tem_base_no_documento(self):
         for nome in FIXTURE_DE:
-            textos = textos_de(nome)
-            for ev in dev.extracao_mecanica(textos):
-                for s in ev["segmentos"]:
-                    a, b = ancoras.localizar(textos[s["pagina"] - 1], s["inicio"], s["fim"])
-                    self.assertTrue(textos[s["pagina"] - 1][a:b].startswith(s["inicio"].split()[0]))
+            candidatos = segment.segmentar(paginas_de(nome))
+            for ev in dev.extracao_mecanica(textos_de(nome)):
+                self.assertEqual(sorted(ev), ["descricao", "papeis"])
+                _, erros = apoio.localizar_apoio(ev["descricao"], candidatos)
+                self.assertEqual(erros, [], (nome, ev["descricao"][:80]))
+
+    def test_ignora_cabecalho_cadastral_e_linha_de_local_e_data(self):
+        textos = ["Empresa Teste S.A. CNPJ 02.429.144/0001-93 Companhia Aberta de capital aberto no país inteiro. "
+                  "A Companhia informa que aprovou a distribuição de R$ 10 milhões aos acionistas. "
+                  "Campinas, 16 de outubro de 2025."]
+        descricoes = [e["descricao"] for e in dev.extracao_mecanica(textos)]
+        self.assertEqual(descricoes, ["A Companhia informa que aprovou a distribuição de R$ 10 milhões aos acionistas."])
+
+    def test_no_maximo_o_limite_de_evidencias_do_schema(self):
+        texto = " ".join(f"A Companhia informa o repasse número {k} de R$ {k + 1} milhões ao acionista." for k in range(30))
+        self.assertEqual(len(dev.extracao_mecanica([texto])), extrator.MAX_EVIDENCIAS)
 
     def test_cria_evidencia_para_valor_e_data_e_abre_com_fato_evento(self):
         evs = dev.extracao_mecanica(textos_de("mrv"))
         papeis = [e["papeis"][0] for e in evs]
-        self.assertEqual(papeis[0], "fato_evento")        # abertura do corpo
+        self.assertIn("fato_evento", papeis)              # frases de abertura ou só com data
         self.assertIn("quantificacao", papeis)            # frases com US$/R$
         quant = next(e for e in evs if "US$ 144 milhões" in e["descricao"])
         self.assertEqual(quant["papeis"], ["quantificacao"])
@@ -124,27 +135,29 @@ class FalhasInjetadasTest(TmpMixin, unittest.TestCase):
         saida, diag, falso = self.rodar(None)
         self.assertEqual((saida["status"], len(falso.chamadas), diag["reparos"], diag["rejeitadas"]), ("ok", 1, 0, []))
 
-    def test_ancora_inexistente_e_corrigida_no_reparo(self):
-        saida, diag, falso = self.rodar({"ancora_inexistente": 1})
-        self.assertEqual((saida["status"], diag["reparos"], diag["rejeitadas"], len(falso.chamadas)), ("ok", 1, [], 2))
-        limpa, _, _ = self.rodar(None)
-        self.assertEqual(len(saida["evidencias"]), len(limpa["evidencias"]))
-
     def test_numero_inventado_e_corrigido_no_reparo(self):
         saida, diag, _ = self.rodar({"numero_inventado": 1})
         self.assertEqual((diag["reparos"], diag["rejeitadas"]), (1, []))
         self.assertNotIn("987,65", json.dumps(saida, ensure_ascii=False))
 
-    def test_pagina_inexistente_e_corrigida_no_reparo(self):
-        _, diag, _ = self.rodar({"pagina_inexistente": 1})
-        self.assertEqual((diag["reparos"], diag["rejeitadas"]), (1, []))
-
     def test_reparo_que_nao_corrige_descarta_a_evidencia(self):
-        saida, diag, _ = self.rodar({"ancora_inexistente": 1, "numero_inventado": 1, "reparo_corrige": False})
+        saida, diag, _ = self.rodar({"numero_inventado": 2, "reparo_corrige": False})
         self.assertEqual(len(diag["rejeitadas"]), 2)
         limpa, _, _ = self.rodar(None)
         self.assertEqual(len(saida["evidencias"]), len(limpa["evidencias"]) - 2)
         self.assertNotIn("987,65", json.dumps(saida, ensure_ascii=False))   # o descartado nunca vai ao contrato
+
+    def test_evidencias_demais_violam_o_schema_e_viram_falha(self):
+        saida, _, falso = self.rodar({"evidencias_demais": 1})
+        self.assertEqual((saida["status"], len(falso.chamadas)), ("falha", 3))
+        self.assertIn("too long", saida["motivo_status"])
+
+    def test_resposta_cortada_e_refeita_com_pedido_menor(self):
+        saida, diag, falso = self.rodar({"resposta_cortada": 1})
+        self.assertEqual((saida["status"], diag["respostas_cortadas"], diag["tentativas"], len(falso.chamadas)), ("ok", 1, 2, 2))
+        self.assertIn("CORTADA", falso.chamadas[1][0][-1]["content"])
+        self.assertEqual(falso.chamadas[1][1]["properties"]["evidencias"]["maxItems"], extrator.MAX_EVIDENCIAS_REDUZIDO)
+        self.assertEqual(len(falso.max_tokens_pedidos), 2)
 
     def test_json_invalido_ate_o_limite_ainda_passa(self):
         saida, diag, falso = self.rodar({"json_invalido": 2})
@@ -255,16 +268,23 @@ class HarnessTest(TmpMixin, unittest.TestCase):
         self.assertEqual((medidor.chamadas, medidor.entrada_chars), (1, medidor.prompt_chars))
 
     def test_falhas_injetadas_aparecem_nas_metricas_e_nos_problemas(self):
-        resultado, _ = self.avaliar([self.entrada("mrv")], {"ancora_inexistente": 1, "numero_inventado": 1,
-                                                            "reparo_corrige": False})
+        resultado, _ = self.avaliar([self.entrada("mrv")], {"numero_inventado": 2, "reparo_corrige": False})
         ag, (d,) = resultado["agregado"], resultado["documentos"]
         self.assertEqual((d["reparos"], d["n_rejeitadas"]), (1, 2))
-        self.assertEqual(d["motivos_rejeicao"], {"ancora_inexistente": 1, "descricao_numero_ou_data": 1})
+        self.assertEqual(d["motivos_rejeicao"], {"descricao_numero_ou_data": 2})
         self.assertGreater(ag["llm"]["taxa_rejeicao"], 0)
         self.assertEqual(ag["llm"]["documentos_com_reparo"], 1)
         textos = " ".join(resultado["problemas"])
         self.assertIn("rejeitada", textos)
         self.assertIn("reparo", textos)
+
+    def test_resposta_cortada_e_max_tokens_aparecem_nas_metricas(self):
+        resultado, _ = self.avaliar([self.entrada("cosan")], {"resposta_cortada": 1})
+        (d,) = resultado["documentos"]
+        total = sum(len(t) for t in textos_de("cosan"))
+        self.assertEqual((d["respostas_cortadas"], d["max_tokens_pedido"]), (1, extrator.max_tokens_para(total)))
+        self.assertEqual(resultado["agregado"]["llm"]["respostas_cortadas"], 1)
+        self.assertIn("respostas cortadas", harness.renderizar_md(resultado))
 
     def test_falha_de_classe_aparece_como_origem_fallback(self):
         resultado, _ = self.avaliar([self.entrada("cosan")], {"classe_invalida": 3})
@@ -305,11 +325,8 @@ class HarnessTest(TmpMixin, unittest.TestCase):
         self.assertIn("erro_harness", " ".join(resultado["problemas"]))
 
     def test_categoria_do_erro(self):
-        casos = {"nao_encontrada: o começo": "ancora_inexistente", "ambigua: as âncoras": "ancora_ambigua",
-                 "invalida: âncora vazia": "ancora_invalida", "o trecho está em inglês; cite": "trecho_em_ingles",
-                 "a página 9 não existe (o documento tem 2)": "pagina_inexistente",
-                 "o número '9' da descrição não aparece nos trechos citados": "descricao_numero_ou_data",
-                 "a data 'x' da descrição não aparece nos trechos citados": "descricao_numero_ou_data",
+        casos = {"o número '9' da descrição não aparece no texto do documento": "descricao_numero_ou_data",
+                 "a data 'x' da descrição não aparece no texto do documento": "descricao_numero_ou_data",
                  "o reparo veio inválido": "reparo_invalido", "qualquer outra coisa": "outro"}
         for erro, esperado in casos.items():
             self.assertEqual(harness.categoria_do_erro(erro), esperado, erro)
@@ -359,11 +376,11 @@ class GravacaoTest(TmpMixin, unittest.TestCase):
         with mock.patch.object(extract, "extrair_paginas", side_effect=self.extrator), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
             codigo = harness.main([str(e["arquivo"]), "--data-corte-padrao", "2025-02-10",
-                                   "--saida", str(self.tmp / "s"), "--falhas", '{"ancora_inexistente": 1}'])
+                                   "--saida", str(self.tmp / "s"), "--falhas", '{"numero_inventado": 1}'])
         self.assertEqual(codigo, 0)
         self.assertIn("1 documentos", out.getvalue())
         dados = json.loads((self.tmp / "s" / "eval.json").read_text(encoding="utf-8"))
-        self.assertEqual(dados["configuracao"]["falhas"], {"ancora_inexistente": 1})
+        self.assertEqual(dados["configuracao"]["falhas"], {"numero_inventado": 1})
         self.assertEqual(dados["agregado"]["llm"]["reparos"], 1)
 
     def test_cli_real_nao_aceita_falhas(self):

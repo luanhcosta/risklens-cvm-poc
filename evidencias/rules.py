@@ -186,6 +186,11 @@ def _regex_token(token: str) -> re.Pattern:
     return re.compile(r"(?<![\d.,])" + re.escape(token) + r"(?!\d|[.,]\d)")
 
 
+def contem_numero(texto: str, token: str) -> bool:
+    """O número (token inteiro, não pedaço de outro) aparece literalmente no texto."""
+    return bool(_regex_token(token).search(texto))
+
+
 def conferir_descricao(descricao: str, textos: list[str]) -> list[str]:
     """Problemas da descrição: números ou datas que não aparecem nos trechos citados. Lista vazia = ok."""
     junto = " ".join(textos)

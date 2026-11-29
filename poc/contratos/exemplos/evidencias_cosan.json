@@ -1,16 +1,16 @@
 {
-  "schema_version": "2.0",
+  "schema_version": "2.1",
   "status": "ok",
   "motivo_status": null,
   "data_corte": "2025-02-10",
   "modo": "completo",
   "agente": {
     "modelo": "referencia-manual-claude-sonnet-5-5",
-    "prompt_hash": "e17c2cb3b7ba692e1f663c002071cb3af4ea0d60936d15b5d1e49813e919193e",
+    "prompt_hash": "657cd5492722d2cb7b2814e381dfaa09998037428601bca019ee60849c24703f",
     "extracao": "poppler-pdftotext",
     "ocr_aplicado": false,
     "duracao_ms": {
-      "extracao": 20,
+      "extracao": 22,
       "llm": 2,
       "verificacao": 0
     }
@@ -66,14 +66,7 @@
         "mitigacao"
       ],
       "descricao": "O fogo atingiu parte da área produtiva e de salas administrativas que não estavam operantes no dia, e o combate ao fogo já foi finalizado pelo Corpo de Bombeiros.",
-      "segmentos": [
-        {
-          "pagina": 1,
-          "char_inicio": 475,
-          "char_fim": 632,
-          "trecho": "O combate ao fogo que atingiu parte da área produtiva e de salas administrativas que não estavam operantes no dia, já foi finalizado pelo Corpo de Bombeiros."
-        }
-      ],
+      "segmentos": [],
       "valores": [],
       "datas": [],
       "verificada_no_original": true
@@ -84,14 +77,7 @@
         "impacto_declarado"
       ],
       "descricao": "A infraestrutura logística, a extensa área de tancagem e os armazéns não foram afetados.",
-      "segmentos": [
-        {
-          "pagina": 1,
-          "char_inicio": 633,
-          "char_fim": 716,
-          "trecho": "A infraestrutura logística, extensa área de tancagem e armazéns não foram afetados."
-        }
-      ],
+      "segmentos": [],
       "valores": [],
       "datas": [],
       "verificada_no_original": true
@@ -103,14 +89,7 @@
         "impacto_declarado"
       ],
       "descricao": "Não há vítimas e todas as medidas de contenção para minimizar os impactos, inclusive ambientais, sociais e financeiros, foram adotadas.",
-      "segmentos": [
-        {
-          "pagina": 1,
-          "char_inicio": 717,
-          "char_fim": 859,
-          "trecho": "Não há vítimas e todas as medidas de contenção com vistas a minimizar os impactos, inclusive ambientais, sociais e financeiros foram adotadas."
-        }
-      ],
+      "segmentos": [],
       "valores": [],
       "datas": [],
       "verificada_no_original": true
@@ -122,14 +101,7 @@
         "condicao_ou_incerteza"
       ],
       "descricao": "Um plano de contingência para avaliar e mitigar os eventuais impactos ao atendimento aos clientes da Moove já está em curso.",
-      "segmentos": [
-        {
-          "pagina": 1,
-          "char_inicio": 860,
-          "char_fim": 994,
-          "trecho": "Um plano de contingência visando a avaliação e mitigação dos eventuais impactos ao atendimento aos clientes da Moove já está em curso."
-        }
-      ],
+      "segmentos": [],
       "valores": [],
       "datas": [],
       "verificada_no_original": true

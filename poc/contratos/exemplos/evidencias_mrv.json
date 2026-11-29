@@ -1,16 +1,16 @@
 {
-  "schema_version": "2.0",
+  "schema_version": "2.1",
   "status": "ok",
   "motivo_status": null,
   "data_corte": "2025-07-11",
   "modo": "completo",
   "agente": {
     "modelo": "referencia-manual-claude-sonnet-5-5",
-    "prompt_hash": "e17c2cb3b7ba692e1f663c002071cb3af4ea0d60936d15b5d1e49813e919193e",
+    "prompt_hash": "657cd5492722d2cb7b2814e381dfaa09998037428601bca019ee60849c24703f",
     "extracao": "poppler-pdftotext",
     "ocr_aplicado": false,
     "duracao_ms": {
-      "extracao": 25,
+      "extracao": 27,
       "llm": 2,
       "verificacao": 1
     }
@@ -154,6 +154,12 @@
       "segmentos": [
         {
           "pagina": 1,
+          "char_inicio": 1456,
+          "char_fim": 1683,
+          "trecho": "Ao final do período de execução deste plano, a companhia terá gerado aproximadamente US$ 493 milhões de caixa, reduzindo sua alavancagem em US$ 365 milhões após retornar US$ 128 milhões de capital aos investidores dos projetos."
+        },
+        {
+          "pagina": 1,
           "char_inicio": 1684,
           "char_fim": 1977,
           "trecho": "Com a atualização do plano estratégico da Resia e as projeções mencionadas nesse documento, a companhia atualizará seu guidance de geração de caixa da Resia de US$ 270 milhões em 2025, para R$ 493 milhões até o final de 2026, correspondentes a uma redução da dívida líquida de US$ 365 milhões."
@@ -166,7 +172,7 @@
           "numero": 270000000,
           "moeda": "USD",
           "qualificador": "exato",
-          "segmento": 0,
+          "segmento": 1,
           "explicito": true
         },
         {
@@ -175,7 +181,7 @@
           "numero": 493000000,
           "moeda": "BRL",
           "qualificador": "exato",
-          "segmento": 0,
+          "segmento": 1,
           "explicito": true
         },
         {

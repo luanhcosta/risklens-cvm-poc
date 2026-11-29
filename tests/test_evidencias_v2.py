@@ -1,4 +1,4 @@
-"""Testes offline do agente de evidências v2.0: o LLM lê o documento inteiro e cria as evidências.
+"""Testes offline do agente de evidências v2.1: o LLM lê o documento inteiro e escreve as evidências (só descrições).
 
 LLM sempre FALSO (evidencias.llm.LLMFalso) ou HTTP simulado; texto das páginas vem de fixtures. Só `RealPdfTest`
 toca PDFs reais (tmp/, ignorado pelo Git) e é pulado se não existirem ou se o poppler não estiver instalado.
@@ -16,7 +16,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from evidencias import (ancoras, contrato, diagnostico, extract, extrator, llm, pipeline, rules, segment,
+from evidencias import (apoio, contrato, diagnostico, extract, extrator, llm, pipeline, rules, segment,
                         taxonomia as tax)
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -101,54 +101,6 @@ class TaxonomiaTest(unittest.TestCase):
                 tax.carregar(grava(dados))
 
 
-# ----------------------------------------------------------------------------------------------- âncoras
-class AncorasTest(unittest.TestCase):
-    TEXTO = ("A Companhia informa que houve um incêndio na planta de Duque de Caxias e que não há vítimas. "
-             "Além disso a Companhia informa que a produção segue normal nas demais unidades do grupo no país.")
-
-    def test_localiza_o_trecho_exato(self):
-        a, b = ancoras.localizar(self.TEXTO, "A Companhia informa que houve um incêndio", "e que não há vítimas.")
-        self.assertEqual(self.TEXTO[a:b], "A Companhia informa que houve um incêndio na planta de Duque de Caxias e que não há vítimas.")
-
-    def test_ancora_curta_do_inicio_ao_fim_do_mesmo_trecho(self):
-        a, b = ancoras.localizar(self.TEXTO, "não há vítimas.", "não há vítimas.")
-        self.assertEqual(self.TEXTO[a:b], "não há vítimas.")
-
-    def test_nao_encontrada(self):
-        for ini, fim in (("texto que não existe aqui", "vítimas."), ("A Companhia informa que houve", "fim inexistente")):
-            with self.subTest(ini=ini), self.assertRaises(ancoras.AncoraErro) as ctx:
-                ancoras.localizar(self.TEXTO, ini, fim)
-            self.assertEqual(ctx.exception.codigo, ancoras.NAO_ENCONTRADA)
-
-    def test_ambigua_quando_a_frase_se_repete(self):
-        with self.assertRaises(ancoras.AncoraErro) as ctx:
-            ancoras.localizar(self.TEXTO, "Companhia informa que", "no país.")  # 1ª e 2ª ocorrência fecham no mesmo fim
-        self.assertEqual(ctx.exception.codigo, ancoras.AMBIGUA)
-
-    def test_comeco_repetido_mas_so_um_tem_fim_depois_resolve(self):
-        texto = "isto é um cabeçalho repetido aqui. depois o fim A. isto é um cabeçalho repetido aqui. nada de novo."
-        a, b = ancoras.localizar(texto, "isto é um cabeçalho repetido", "o fim A.")
-        self.assertEqual(texto[a:b], "isto é um cabeçalho repetido aqui. depois o fim A.")
-
-    def test_fim_nao_pode_terminar_antes_do_comeco_terminar(self):
-        with self.assertRaises(ancoras.AncoraErro):
-            ancoras.localizar("abc def ghi jkl", "def ghi jkl", "def")
-
-    def test_aspas_curvas_e_travessao_equivalem_aos_simples_e_o_trecho_e_o_original(self):
-        texto = "A empresa (“Cosan”) informa — em nota — que o fogo foi controlado."
-        a, b = ancoras.localizar(texto, 'A empresa ("Cosan") informa - em nota', "o fogo foi controlado.")
-        self.assertEqual(texto[a:b], texto)
-
-    def test_espacos_da_ancora_sao_normalizados(self):
-        a, b = ancoras.localizar(self.TEXTO, "A Companhia   informa\nque houve", "vítimas.")
-        self.assertEqual(a, 0)
-
-    def test_ancora_vazia(self):
-        with self.assertRaises(ancoras.AncoraErro) as ctx:
-            ancoras.localizar(self.TEXTO, "  ", "vítimas.")
-        self.assertEqual(ctx.exception.codigo, ancoras.INVALIDA)
-
-
 # ----------------------------------------------------------------------------------------------- descrição x trechos
 class DescricaoTest(unittest.TestCase):
     TRECHOS = ["Em relação a Margem, estimava-se oscilação entre o mínimo de 34,0% e o máximo de 36,0% para o segmento Tenda, "
@@ -229,25 +181,38 @@ class ExtratorPromptTest(unittest.TestCase):
 
     def test_leitura_alinhada_e_so_apoio(self):
         self.assertIn("LEITURAS ALINHADAS DE TABELAS", self.user)
-        self.assertIn("NÃO cite este bloco", self.user)
+        self.assertIn("NÃO copie linhas deste bloco", self.user)
         self.assertIn("Consolidado   360,0   400,0   289,4", self.user)
         sem = extrator.montar_mensagens(self.t, self.paginas, None, None, None)[1]["content"]
         self.assertNotIn("LEITURAS ALINHADAS", sem)
         self.assertIn("não informada", sem)
 
     def test_instrucoes_essenciais_estao_no_sistema(self):
-        s = self.msgs[0]["content"]
-        for frase in ("exatamente", "8 palavras", "única", "sem avaliar", "outro", "descricao_outro", "somente texto em português",
-                      "nunca a versão em inglês"):
-            self.assertIn(frase, s.lower(), frase)
+        s = self.msgs[0]["content"].lower()
+        for frase in ("exatamente", "autossuficiente", "não lê o documento", "inteiro", "no máximo 12 evidências",
+                      "mais importante para a menos importante", "400 caracteres", "nunca copie frases", "sem avaliar",
+                      "outro", "descricao_outro", "somente em português", "cnpj"):
+            self.assertIn(frase, s, frase)
+        self.assertNotIn("âncora", s)
+        self.assertNotIn("8 palavras", s)
 
-    def test_schema_da_resposta(self):
+    def test_schema_da_resposta_so_papeis_e_descricao_com_limites(self):
         s = extrator.schema_resposta(self.t)
         self.assertEqual(s["properties"]["evento_classe"]["properties"]["codigos"]["items"]["enum"], self.t.codigos)
-        item = s["properties"]["evidencias"]["items"]
+        evidencias = s["properties"]["evidencias"]
+        self.assertEqual(evidencias["maxItems"], extrator.MAX_EVIDENCIAS)
+        item = evidencias["items"]
         self.assertEqual(item["properties"]["papeis"]["items"]["enum"], extrator.PAPEIS)
-        self.assertEqual(sorted(item["required"]), ["descricao", "papeis", "segmentos"])
-        self.assertEqual(item["properties"]["segmentos"]["items"]["required"], ["pagina", "inicio", "fim"])
+        self.assertEqual(sorted(item["required"]), ["descricao", "papeis"])
+        self.assertEqual(sorted(item["properties"]), ["descricao", "papeis"])      # sem segmentos nem âncoras
+        self.assertEqual(item["properties"]["descricao"]["maxLength"], extrator.MAX_DESCRICAO)
+        reduzido = extrator.schema_resposta(self.t, extrator.MAX_EVIDENCIAS_REDUZIDO, extrator.DESCRICAO_REDUZIDA)
+        self.assertEqual(reduzido["properties"]["evidencias"]["maxItems"], extrator.MAX_EVIDENCIAS_REDUZIDO)
+
+    def test_max_tokens_proporcional_ao_documento(self):
+        self.assertEqual(extrator.max_tokens_para(100), extrator.MIN_MAX_TOKENS)
+        self.assertLess(extrator.max_tokens_para(2_000), 1_200)          # documento curto não precisa de 4096
+        self.assertLess(extrator.max_tokens_para(2_000), extrator.max_tokens_para(20_000))
 
     def test_prompt_hash_estavel_e_sensivel_a_taxonomia(self):
         self.assertEqual(extrator.prompt_hash(self.t), extrator.prompt_hash(tax.carregar()))
@@ -258,15 +223,15 @@ class ExtratorPromptTest(unittest.TestCase):
 
 # ----------------------------------------------------------------------------------------------- fluxo do extrator
 PAGINAS = [
-    "A Companhia informa que houve um incêndio em 08 de fevereiro de 2025 na planta de Duque de Caxias e que não há "
-    "vítimas. A produção das demais unidades segue normal e o prejuízo estimado é de R$ 12 milhões até o fim do mês.",
-    "The Company informs that there was a fire at the plant of Duque de Caxias and that the production of the other "
-    "units will continue as normal in the country.",
+    ["A Companhia informa que houve um incêndio em 08 de fevereiro de 2025 na planta de Duque de Caxias e que não há "
+     "vítimas. A produção das demais unidades segue normal e o prejuízo estimado é de R$ 12 milhões até o fim do mês."],
+    ["The Company informs that there was a fire at the plant of Duque de Caxias and that the production of the other "
+     "units will continue as normal in the country."],
 ]
-SEG_FOGO = {"pagina": 1, "inicio": "A Companhia informa que houve um incêndio em", "fim": "e que não há vítimas."}
-SEG_PREJ = {"pagina": 1, "inicio": "A produção das demais unidades segue normal", "fim": "até o fim do mês."}
+CANDIDATOS = segment.segmentar(PAGINAS)
 DESC_FOGO = "A Companhia informa o incêndio ocorrido em 08 de fevereiro de 2025 na planta de Duque de Caxias, sem vítimas."
 DESC_PREJ = "O prejuízo estimado é de R$ 12 milhões até o fim do mês e a produção das demais unidades segue normal."
+DESC_SEM_NUMERO = "A produção das demais unidades segue normal."
 
 
 def resp(evidencias, classe=None):
@@ -274,26 +239,83 @@ def resp(evidencias, classe=None):
             "evidencias": evidencias}
 
 
-EV_FOGO = {"papeis": ["fato_evento"], "descricao": DESC_FOGO, "segmentos": [SEG_FOGO]}
-EV_PREJ = {"papeis": ["quantificacao"], "descricao": DESC_PREJ, "segmentos": [SEG_PREJ]}
+EV_FOGO = {"papeis": ["fato_evento"], "descricao": DESC_FOGO}
+EV_PREJ = {"papeis": ["quantificacao"], "descricao": DESC_PREJ}
+EV_SEM_NUMERO = {"papeis": ["impacto_declarado"], "descricao": DESC_SEM_NUMERO}
+
+
+class ApoioTest(unittest.TestCase):
+    def test_o_apoio_traz_o_trecho_literal_que_contem_o_numero_e_a_data(self):
+        trechos, erros = apoio.localizar_apoio(DESC_FOGO, CANDIDATOS)
+        self.assertEqual(erros, [])
+        self.assertEqual(len(trechos), 1)
+        t = trechos[0]
+        self.assertEqual(" ".join(PAGINAS[0])[t.char_inicio:t.char_fim], t.trecho)
+        self.assertIn("08 de fevereiro de 2025", t.trecho)
+
+    def test_descricao_sem_numero_nem_data_fica_sem_apoio(self):
+        self.assertEqual(apoio.localizar_apoio(DESC_SEM_NUMERO, CANDIDATOS), ([], []))
+
+    def test_numero_ou_data_inexistente_no_documento_e_erro(self):
+        _, erros = apoio.localizar_apoio("O prejuízo é de R$ 15 milhões desde 3 de março de 2020.", CANDIDATOS)
+        texto = " ".join(erros)
+        self.assertIn("'15'", texto)
+        self.assertIn("3 de março de 2020", texto)
+        self.assertIn("não aparece no texto do documento", texto)
+
+    def test_numero_fora_do_corpo_mas_no_documento_vale_sem_trecho_de_apoio(self):
+        """A data do documento costuma estar só na assinatura: a descrição pode citá-la."""
+        paginas = [["A Companhia informa o fato em linguagem geral e sem números nesta frase de abertura do documento."],
+                   ["Rio de Janeiro, 28 de maio de 2025"]]
+        candidatos = segment.segmentar(paginas)
+        textos = [" ".join(p) for p in paginas]
+        desc = "A Companhia informa o fato em 28 de maio de 2025."
+        _, erros = apoio.localizar_apoio(desc, candidatos)                   # sem o texto do documento: erro
+        self.assertTrue(erros)
+        trechos, erros = apoio.localizar_apoio(desc, candidatos, textos)    # com ele: vale, sem apoio para a data
+        self.assertEqual(erros, [])
+        _, erros = apoio.localizar_apoio("A Companhia informa o fato em 29 de maio de 2031.", candidatos, textos)
+        self.assertTrue(erros)                                               # inexistente em qualquer lugar: erro
+
+    def test_numero_so_na_versao_em_ingles_nao_conta(self):
+        candidatos = segment.segmentar([["A Companhia informa o fato em linguagem geral e sem números nesta frase."],
+                                        ["The Company informs the fact of 77 plants in the country and for the market."]])
+        _, erros = apoio.localizar_apoio("A empresa tem 77 plantas.", candidatos)
+        self.assertEqual(len(erros), 1)
+
+    def test_preferencia_pelo_texto_explicito_em_vez_do_numero_nu_da_tabela(self):
+        candidatos = segment.segmentar([["A margem passou a oscilar entre o mínimo de 36,0% e o máximo de 37,0% no ano de 2025 para o segmento.",
+                                         "Limites de Margem (%)", "Atual", "36,0", "37,0", "Realizado", "36,6"]])
+        trechos, erros = apoio.localizar_apoio("Margem atual de 36,0% a 37,0%.", candidatos)
+        self.assertEqual(erros, [])
+        self.assertTrue(trechos[0].trecho.startswith("A margem passou a oscilar"))
+        valores = rules.valores_da_evidencia("Margem atual de 36,0% a 37,0%.", [t.trecho for t in trechos])
+        self.assertTrue(valores and valores[0]["explicito"])
+
+    def test_cobertura_completa_os_numeros_que_a_confirmacao_nao_trouxe(self):
+        trechos, erros = apoio.localizar_apoio(DESC_FOGO + " " + DESC_PREJ, CANDIDATOS)
+        self.assertEqual(erros, [])
+        self.assertEqual([t.pagina for t in trechos], [1, 1])      # as duas frases, na ordem do documento
+        self.assertLess(trechos[0].char_inicio, trechos[1].char_inicio)
 
 
 class ExtratorFluxoTest(unittest.TestCase):
     def setUp(self):
         self.t = tax.carregar()
-        self.msgs = extrator.montar_mensagens(self.t, PAGINAS, "Fato Relevante", "Incêndio")
+        self.msgs = extrator.montar_mensagens(self.t, [" ".join(p) for p in PAGINAS], "Fato Relevante", "Incêndio")
 
     def rodar(self, respostas, **kw):
-        falso = llm.LLMFalso(respostas)
-        return extrator.extrair(falso, self.msgs, self.t, PAGINAS, **kw), falso
+        falso = respostas if isinstance(respostas, llm.LLMFalso) else llm.LLMFalso(respostas)
+        return extrator.extrair(falso, self.msgs, self.t, CANDIDATOS, **kw), falso
 
-    def test_caminho_feliz_resolve_trechos_e_ordena_por_posicao(self):
-        r, falso = self.rodar([resp([EV_PREJ, EV_FOGO])])           # o LLM devolveu fora de ordem
+    def test_caminho_feliz_mantem_a_ordem_do_llm_e_acha_o_apoio(self):
+        r, falso = self.rodar([resp([EV_PREJ, EV_FOGO, EV_SEM_NUMERO])])     # a ordem do LLM é a de importância
         self.assertEqual(len(falso.chamadas), 1)
-        self.assertEqual([e.descricao for e in r.evidencias], [DESC_FOGO, DESC_PREJ])
+        self.assertEqual([e.descricao for e in r.evidencias], [DESC_PREJ, DESC_FOGO, DESC_SEM_NUMERO])
         seg = r.evidencias[0].segmentos[0]
-        self.assertEqual(PAGINAS[0][seg.char_inicio:seg.char_fim], seg.trecho)
-        self.assertTrue(seg.trecho.startswith("A Companhia informa") and seg.trecho.endswith("não há vítimas."))
+        self.assertEqual(" ".join(PAGINAS[0])[seg.char_inicio:seg.char_fim], seg.trecho)
+        self.assertTrue(seg.trecho.startswith("A produção das demais") and seg.trecho.endswith("até o fim do mês."))
+        self.assertEqual(r.evidencias[2].segmentos, [])                     # sem número nem data: sem apoio
         self.assertEqual((r.evento_classe, r.classe_origem, r.rejeitadas), (["outro"], "llm", []))
         self.assertEqual(r.descricao_outro, "Incêndio sem paralisação")
 
@@ -301,10 +323,11 @@ class ExtratorFluxoTest(unittest.TestCase):
         r, _ = self.rodar(["```json\n" + json.dumps(resp([EV_FOGO])) + "\n```"])
         self.assertEqual(len(r.evidencias), 1)
 
-    def test_segmentos_repetidos_sao_unidos_e_ordenados(self):
-        ev = dict(EV_PREJ, segmentos=[SEG_PREJ, SEG_FOGO, SEG_PREJ], descricao=DESC_PREJ + " " + DESC_FOGO)
-        r, _ = self.rodar([resp([ev])])
-        self.assertEqual([s.trecho[:12] for s in r.evidencias[0].segmentos], ["A Companhia ", "A produção d"])
+    def test_max_tokens_e_repassado_ao_cliente_e_so_quando_informado(self):
+        _, falso = self.rodar([resp([EV_FOGO])], max_tokens=777)
+        self.assertEqual(falso.max_tokens_pedidos, [777])
+        _, falso = self.rodar([resp([EV_FOGO])])
+        self.assertEqual(falso.max_tokens_pedidos, [None])
 
     def test_json_invalido_pede_de_novo_com_o_erro_na_conversa(self):
         r, falso = self.rodar(["isto não é json", resp([EV_FOGO])])
@@ -325,49 +348,73 @@ class ExtratorFluxoTest(unittest.TestCase):
         with self.assertRaises(extrator.RespostaInvalida):
             self.rodar([ruim, ruim, ruim])
 
-    def test_ancora_inexistente_gera_reparo_e_e_corrigida(self):
-        errada = dict(EV_FOGO, segmentos=[dict(SEG_FOGO, inicio="texto que o modelo inventou aqui")])
-        r, falso = self.rodar([resp([errada, EV_PREJ]), {"evidencias": [EV_FOGO]}])
-        self.assertEqual((r.reparos, r.rejeitadas, len(r.evidencias)), (1, [], 2))
-        pedido = falso.chamadas[1][0][-1]["content"]
-        self.assertIn("REJEITADAS", pedido)
-        self.assertIn("nao_encontrada", pedido)
-        self.assertEqual(falso.chamadas[1][1]["required"], ["evidencias"])      # schema do reparo: só evidências
+    def test_resposta_com_segmentos_ou_ancoras_e_recusada_pelo_schema(self):
+        com_seg = resp([dict(EV_FOGO, segmentos=[{"pagina": 1, "inicio": "a", "fim": "b"}])])
+        r, falso = self.rodar([com_seg, resp([EV_FOGO])])
+        self.assertEqual(r.tentativas, 2)
 
-    def test_descricao_com_numero_inventado_gera_reparo(self):
+    def test_mais_evidencias_que_o_limite_e_recusado_e_o_schema_enviado_tem_o_limite(self):
+        demais = resp([EV_FOGO] * (extrator.MAX_EVIDENCIAS + 1))
+        r, falso = self.rodar([demais, resp([EV_FOGO])])
+        self.assertEqual(r.tentativas, 2)
+        self.assertEqual(falso.chamadas[0][1]["properties"]["evidencias"]["maxItems"], extrator.MAX_EVIDENCIAS)
+        self.assertIn("too long", falso.chamadas[1][0][-1]["content"])
+
+    def test_descricao_acima_do_limite_e_recusada(self):
+        longa = resp([dict(EV_FOGO, descricao="A Companhia informa o fato. " * 40)])
+        r, _ = self.rodar([longa, resp([EV_FOGO])])
+        self.assertEqual(r.tentativas, 2)
+
+    def test_resposta_cortada_pede_menos_e_nao_devolve_o_lixo_ao_modelo(self):
+        falso = llm.LLMFalso(['{"evento_classe": {"codigos": ["outro"', resp([EV_FOGO])], finish_reasons=["length", "stop"])
+        r, _ = self.rodar(falso)
+        self.assertEqual((r.tentativas, r.respostas_cortadas, len(r.evidencias)), (2, 1, 1))
+        segunda = falso.chamadas[1][0]
+        self.assertEqual(len(segunda), len(self.msgs))                                  # sem a resposta quebrada na conversa
+        self.assertNotIn("assistant", [m["role"] for m in segunda])
+        self.assertIn("CORTADA", segunda[-1]["content"])
+        self.assertIn(str(extrator.MAX_EVIDENCIAS_REDUZIDO), segunda[-1]["content"])
+        self.assertIn(self.msgs[-1]["content"], segunda[-1]["content"])               # o pedido original continua lá
+        self.assertEqual(falso.chamadas[1][1]["properties"]["evidencias"]["maxItems"], extrator.MAX_EVIDENCIAS_REDUZIDO)
+
+    def test_json_quebrado_sem_ser_por_tamanho_continua_devolvendo_a_resposta_ao_modelo(self):
+        falso = llm.LLMFalso(["lixo", resp([EV_FOGO])], finish_reasons=["stop", "stop"])
+        r, _ = self.rodar(falso)
+        self.assertEqual((r.respostas_cortadas, falso.chamadas[1][0][-2]["role"]), (0, "assistant"))
+
+    def test_numero_inventado_na_descricao_gera_reparo(self):
         inventada = dict(EV_PREJ, descricao=DESC_PREJ.replace("R$ 12 milhões", "R$ 15 milhões"))
         r, falso = self.rodar([resp([inventada]), {"evidencias": [EV_PREJ]}])
-        self.assertIn("15", falso.chamadas[1][0][-1]["content"])
-        self.assertEqual(r.reparos, 1)
+        pedido = falso.chamadas[1][0][-1]["content"]
+        self.assertIn("REJEITADAS", pedido)
+        self.assertIn("15", pedido)
+        self.assertIn("não aparece no texto do documento", pedido)
+        self.assertEqual((r.reparos, r.rejeitadas), (1, []))
         self.assertEqual(r.evidencias[0].descricao, DESC_PREJ)
+        self.assertEqual(falso.chamadas[1][1]["required"], ["evidencias"])      # schema do reparo: só evidências
+
+    def test_evidencia_reparada_volta_a_sua_posicao_de_importancia(self):
+        inventada = dict(EV_FOGO, descricao=DESC_FOGO.replace("2025", "2031"))
+        r, _ = self.rodar([resp([inventada, EV_PREJ]), {"evidencias": [EV_FOGO]}])
+        self.assertEqual([e.descricao for e in r.evidencias], [DESC_FOGO, DESC_PREJ])
 
     def test_reparo_ainda_invalido_descarta_e_registra(self):
-        errada = dict(EV_FOGO, segmentos=[dict(SEG_FOGO, inicio="texto que o modelo inventou aqui")])
+        errada = dict(EV_FOGO, descricao=DESC_FOGO.replace("2025", "2031"))
         r, _ = self.rodar([resp([errada, EV_PREJ]), {"evidencias": [errada]}])
-        self.assertEqual(len(r.evidencias), 1)
-        self.assertEqual(r.evidencias[0].descricao, DESC_PREJ)
+        self.assertEqual([e.descricao for e in r.evidencias], [DESC_PREJ])
         self.assertEqual(len(r.rejeitadas), 1)
-        self.assertIn("nao_encontrada", " ".join(r.rejeitadas[0]["erros"]))
+        self.assertIn("2031", " ".join(r.rejeitadas[0]["erros"]))
 
     def test_reparo_que_vem_invalido_descarta(self):
-        errada = dict(EV_FOGO, segmentos=[dict(SEG_FOGO, inicio="texto que o modelo inventou aqui")])
+        errada = dict(EV_FOGO, descricao=DESC_FOGO.replace("2025", "2031"))
         r, _ = self.rodar([resp([errada]), "lixo"])
         self.assertEqual((len(r.evidencias), len(r.rejeitadas)), (0, 1))
         self.assertIn("o reparo veio inválido", r.rejeitadas[0]["erros"])
 
     def test_sem_reparos_permitidos(self):
-        errada = dict(EV_FOGO, segmentos=[dict(SEG_FOGO, inicio="texto que o modelo inventou aqui")])
+        errada = dict(EV_FOGO, descricao=DESC_FOGO.replace("2025", "2031"))
         r, falso = self.rodar([resp([errada])], max_reparos=0)
         self.assertEqual((len(falso.chamadas), len(r.rejeitadas)), (1, 1))
-
-    def test_trecho_em_ingles_e_pagina_inexistente_sao_rejeitados(self):
-        ingles = dict(EV_FOGO, segmentos=[{"pagina": 2, "inicio": "The Company informs that there was a fire",
-                                           "fim": "will continue as normal in the country."}], descricao="Houve um incêndio.")
-        pag99 = dict(EV_FOGO, segmentos=[dict(SEG_FOGO, pagina=99)])
-        r, _ = self.rodar([resp([ingles, pag99])], max_reparos=0)
-        erros = " ".join(" ".join(x["erros"]) for x in r.rejeitadas)
-        self.assertIn("em inglês", erros)
-        self.assertIn("página 99 não existe", erros)
 
     def test_classe_invalida_vira_outro_e_preserva_as_evidencias(self):
         ruim = resp([EV_FOGO], classe={"codigos": ["classe_que_nao_existe"]})
@@ -423,7 +470,7 @@ class PipelineV2Test(TmpDirMixin, unittest.TestCase):
         self.assertRegex(ag["prompt_hash"], r"^[0-9a-f]{64}$")
         self.assertEqual(set(ag["duracao_ms"]), {"extracao", "llm", "verificacao"})
         self.assertEqual(saida["modo"], "completo")
-        self.assertEqual(saida["schema_version"], "2.0")
+        self.assertEqual(saida["schema_version"], "2.1")
 
     def test_uma_unica_chamada_com_o_documento_inteiro_e_sem_leitura_alinhada_quando_nao_ha_tabela(self):
         _, falso = self.rodar("cosan")
@@ -493,19 +540,32 @@ class PipelineV2Test(TmpDirMixin, unittest.TestCase):
 
     def test_data_futura_gera_aviso_mesmo_sem_repetir_na_descricao(self):
         resp_ = copy.deepcopy(resposta_llm("mrv"))
-        resp_["evidencias"][0]["descricao"] = "A MRV comunica a revisão estratégica da subsidiária Resia."
+        resp_["evidencias"][0]["descricao"] = "A MRV comunica, em 11 de julho de 2025, a revisão estratégica da subsidiária Resia."
         saida, _ = self.rodar("mrv", respostas=[resp_])
-        self.assertEqual(saida["evidencias"][0]["datas"], [])
+        self.assertEqual([d["iso"] for d in saida["evidencias"][0]["datas"]], ["2025-07-11"])    # só a que a descrição repete
         self.assertEqual([(a["codigo"], a["evidencia"]) for a in saida["avisos"]], [("data_citada_posterior_ao_corte", "ev1")])
 
+    def test_sem_numero_nem_data_nao_ha_trecho_de_apoio_nem_aviso_de_data(self):
+        resp_ = copy.deepcopy(resposta_llm("mrv"))
+        resp_["evidencias"][0]["descricao"] = "A MRV comunica a revisão estratégica da subsidiária Resia."
+        saida, _ = self.rodar("mrv", respostas=[resp_])
+        self.assertEqual((saida["evidencias"][0]["segmentos"], saida["evidencias"][0]["datas"], saida["avisos"]), ([], [], []))
+        self.assertValida(saida)
+
+    def test_max_tokens_pedido_acompanha_o_tamanho_do_documento(self):
+        diag = {}
+        _, falso = self.rodar("cosan", diag=diag)
+        total = sum(len(extract.texto_pagina(p)) for p in _fixture("cosan_paginas"))
+        self.assertEqual(falso.max_tokens_pedidos, [extrator.max_tokens_para(total)])
+        self.assertEqual((diag["max_tokens_pedido"], diag["respostas_cortadas"]), (extrator.max_tokens_para(total), 0))
+
     def test_trecho_com_portugues_e_ingles_misturados_gera_aviso(self):
-        misto = ("A Companhia agradece o Sr. Chen pelo seu comprometimento durante o seu mandato The Company would like "
-                 "to laud Mr. Chen for his dedication during his period at the Company in Brazil.")
+        misto = ("A Companhia agradece o Sr. Chen pelo seu comprometimento durante o seu mandato em 16 de outubro de 2024 "
+                 "The Company would like to laud Mr. Chen for his dedication during his period at the Company in Brazil.")
         paginas = [[misto, "Texto de apoio em português que descreve o fato de que trata o documento em questão."]]
         self.assertEqual(segment.idioma_do_texto(misto), "misto")
-        resp_ = resp([{"papeis": ["fato_evento"], "descricao": "A Companhia agradece o Sr. Chen pelo comprometimento.",
-                       "segmentos": [{"pagina": 1, "inicio": "A Companhia agradece o Sr. Chen pelo seu comprometimento",
-                                      "fim": "his period at the Company in Brazil."}]}])
+        resp_ = resp([{"papeis": ["fato_evento"],
+                       "descricao": "A Companhia agradece o Sr. Chen pelo comprometimento em 16 de outubro de 2024."}])
         saida, _ = self.rodar("cosan", respostas=[resp_], paginas=paginas)
         self.assertEqual([a["detalhe"] for a in saida["avisos"]], [pipeline.DETALHE_MISTO])
 
@@ -577,8 +637,8 @@ class DiagnosticoTest(unittest.TestCase):
 
     def test_cobertura_total_no_exemplo(self):
         c = diagnostico.cobertura(self.paginas, self.ev, "2025-08-07")
-        self.assertEqual((c["frases_com_valor_ou_data"], c["cobertas"], c["taxa"]), (11, 11, 1.0))
-        self.assertEqual(c["frases_nao_cobertas"], [])
+        self.assertEqual((c["frases_com_valor_ou_data"], c["cobertas"]), (11, 10))
+        self.assertIn("lucro do ano", c["frases_nao_cobertas"][0]["trecho"])      # R$ 360 e R$ 400 sem a casa decimal
 
     def test_evidencia_que_some_derruba_a_cobertura_e_lista_o_que_faltou(self):
         sem = [e for e in self.ev if e["id"] not in ("ev4", "ev5")]        # as de vendas líquidas
@@ -619,6 +679,37 @@ class ClienteLLMTest(unittest.TestCase):
         self.assertEqual(corpo["response_format"]["type"], "json_schema")
         self.assertEqual(corpo["response_format"]["json_schema"]["schema"], {"type": "object"})
         self.assertNotIn("Authorization", kwargs["headers"])
+
+    def test_max_tokens_do_pedido_respeita_o_teto_da_config(self):
+        with mock.patch.object(llm.requests, "post", return_value=self.resposta()) as post:
+            c = self.cliente(max_tokens=4096)
+            c.completar([], None)
+            self.assertEqual(json.loads(post.call_args.kwargs["data"])["max_tokens"], 4096)       # sem pedido: o teto
+            c.completar([], None, max_tokens=900)
+            self.assertEqual(json.loads(post.call_args.kwargs["data"])["max_tokens"], 900)        # pedido menor vale
+            c.completar([], None, max_tokens=99999)
+            self.assertEqual(json.loads(post.call_args.kwargs["data"])["max_tokens"], 4096)       # nunca passa do teto
+
+    def test_penalidade_de_repeticao_e_corpo_extra_so_quando_configurados(self):
+        with mock.patch.object(llm.requests, "post", return_value=self.resposta()) as post:
+            self.cliente().completar([], None)
+            corpo = json.loads(post.call_args.kwargs["data"])
+            self.assertNotIn("frequency_penalty", corpo)
+            self.assertNotIn("repeat_penalty", corpo)
+            self.cliente(frequency_penalty=0.3, extra_body={"repeat_penalty": 1.1}).completar([], None)
+            corpo = json.loads(post.call_args.kwargs["data"])
+            self.assertEqual((corpo["frequency_penalty"], corpo["repeat_penalty"]), (0.3, 1.1))
+
+    def test_guarda_o_finish_reason_da_ultima_resposta(self):
+        r = self.resposta('{"a": 1}')
+        r.json.return_value = {"choices": [{"message": {"content": '{"a":'}, "finish_reason": "length"}]}
+        c = self.cliente()
+        with mock.patch.object(llm.requests, "post", return_value=r):
+            c.completar([], None)
+        self.assertEqual(c.ultimo_finish_reason, "length")
+        with mock.patch.object(llm.requests, "post", return_value=self.resposta()):
+            c.completar([], None)
+        self.assertIsNone(c.ultimo_finish_reason)                      # resposta sem o campo: não herda o anterior
 
     def test_response_format_none_e_json_object(self):
         with mock.patch.object(llm.requests, "post", return_value=self.resposta()) as post:
@@ -680,7 +771,7 @@ class CLITest(TmpDirMixin, unittest.TestCase):
                            "--diagnostico", str(diag)])
         self.assertEqual(codigo, 1)
         dados = json.loads(saida.read_text(encoding="utf-8"))
-        self.assertEqual(dados["schema_version"], "2.0")
+        self.assertEqual(dados["schema_version"], "2.1")
         self.assertIn(dados["status"], ("falha", "texto_insuficiente"))
         self.assertEqual(contrato.erros_schema(dados), [])
         self.assertTrue(diag.exists())

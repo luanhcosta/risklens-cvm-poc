@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/luanhcosta/risklens-cvm-poc/poc/contratos/evidencias.schema.json",
-  "title": "Saída do agente de evidências (v2.0)",
+  "title": "Saída do agente de evidências (v2.1)",
   "description": "Fonte da verdade do esquema é poc/contratos/evidencias.md. Este arquivo e o .md mudam juntos; mudanças registradas no Histórico do .md.",
   "type": "object",
   "required": [
@@ -18,7 +18,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": "2.0"
+      "const": "2.1"
     },
     "status": {
       "enum": [
@@ -261,33 +261,33 @@
           }
         },
         "descricao": {
-          "description": "Texto do LLM que reformula o que os trechos dizem. Todo número e toda data dele existem nos segmentos (conferido por código); não avalia nem conclui.",
+          "description": "Texto do LLM, autossuficiente (a análise não lê o documento): resume o ponto do documento com as palavras do modelo, em até 500 caracteres. Todo número e toda data dele existem no texto do documento (conferido por código); não avalia nem conclui.",
           "type": "string",
           "minLength": 1
         },
         "segmentos": {
+          "description": "Trechos LITERAIS de APOIO, achados por CÓDIGO (não escolhidos pelo LLM): os do corpo em português que contêm os números e as datas da descrição, em ordem de documento. Vazio quando a descrição não tem número nem data.",
           "type": "array",
-          "minItems": 1,
           "items": {
             "$ref": "#/$defs/segmento"
           }
         },
         "valores": {
-          "description": "Valores que a descrição menciona e o código confirma nos segmentos.",
+          "description": "Valores que a descrição menciona e o código confirma nos segmentos de apoio.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/valor"
           }
         },
         "datas": {
-          "description": "Datas dos segmentos que a descrição repete.",
+          "description": "Datas dos segmentos de apoio que a descrição repete.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/data_citada"
           }
         },
         "verificada_no_original": {
-          "description": "Todos os segmentos são idênticos ao texto da página.",
+          "description": "Todos os segmentos de apoio são idênticos ao texto da página (verdadeiro por construção; vale também com segmentos vazios).",
           "type": "boolean"
         }
       }
