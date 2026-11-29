@@ -121,7 +121,7 @@ class SimulacaoTests(Base):
         r = self.simular("modelo_compra_peso_igual", decisoes, peso_igual=0.6)
         quantidades = {o["ticker"]: o["quantidade"] for o in r["operacoes"]}
         self.assertEqual(quantidades["AAA3"], 6000)                               # 60% de 100 mil a R$ 10
-        self.assertLessEqual(quantidades["CCC4"] * 20.0, 100_000 - 60_000)        # só o que sobrou de caixa
+        self.assertLessEqual(quantidades["CCC4"] * 20.0, 100_000 - 60_000 - 60)   # só o que sobrou de caixa
         self.assertGreater(quantidades["CCC4"], 0)
 
     def test_renovacao_e_inversao(self):
@@ -157,6 +157,16 @@ class SimulacaoTests(Base):
         self.assertEqual(len(todos["operacoes"]), 2)                               # compra até as abstenções
         sorteio = [self.simular("baseline_sorteio", decisoes)["operacoes"] for _ in range(2)]
         self.assertEqual(sorteio[0], sorteio[1])
+
+    def test_preco_ajustado_alto_nao_impede_a_operacao(self):
+        self.escrever_precos({"GRP3": (caminho_de_preco(40_000_000.0, {"2025-02-11": (40_000_000.0, 44_000_000.0)}), 1.0)})
+        [op] = self.simular("modelo_compra_peso_igual", [self.decisao("2025-02-10", "positivo", ["GRP3"])])["operacoes"]
+        self.assertAlmostEqual(op["valor_entrada"], 6000.0, places=2)
+        self.assertAlmostEqual(op["retorno"], (6000 * 0.1 - 6.0 - 6.6) / 6000, places=6)
+
+    def test_carteira_so_em_cdi_tem_sharpe_indefinido(self):
+        self.escrever_cdi(0.0004)
+        self.assertIsNone(self.simular("modelo_compra_peso_igual", [])["metricas"]["sharpe_sobre_cdi"])
 
     def test_metricas(self):
         r = self.simular("modelo_compra_peso_igual", [self.decisao("2025-02-10", "positivo", ["BBB3"])])

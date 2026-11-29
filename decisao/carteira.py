@@ -10,7 +10,8 @@ Regras (todas configuráveis em `ConfigCarteira`):
   anterior, que a T02 usa para medir o evento, mas que não seria operável);
 - sai no fechamento do pregão do horizonte principal congelado (D+h) ou no último pregão do ano, o que vier antes;
 - fatia em % do patrimônio no momento da entrada: igual para todos (6%) ou pela confiança (10/6/3%);
-  exposição bruta limitada a 100% do patrimônio; compra limitada ao caixa; quantidade inteira de ações;
+  exposição bruta limitada a 100% do patrimônio; compra limitada ao caixa; quantidade fracionária, porque os preços
+  ajustados (proventos, desdobramentos e grupamentos) não são os preços negociados na época;
 - mesmo evento com vários tickers: uma posição, no mais líquido nos 20 pregões até `data_corte`;
 - novo sinal na mesma direção de uma posição aberta renova o prazo; na direção oposta, encerra e inverte;
 - custo de 0,10% por operação e aluguel de 3% a.a. nas vendas a descoberto.
@@ -41,6 +42,7 @@ SIMULATOR_VERSION = "1.0"
 RAIZ = Path(__file__).resolve().parents[1]
 CDI_PADRAO = RAIZ / "data" / "raw" / "bcb" / "sgs" / "12_cdi_diario.csv"
 DIAS_UTEIS_ANO = 252
+MINIMO_POR_OPERACAO = 1.0      # R$: abaixo disso a ordem não é enviada
 
 
 @dataclass(frozen=True)
@@ -98,7 +100,7 @@ class Sinal:
 class Posicao:
     ticker: str
     lado: int                    # +1 comprado, -1 vendido
-    quantidade: int
+    quantidade: float            # fracionária: preços ajustados não são os negociados na época
     preco_entrada: float
     data_entrada: str
     data_saida: str
@@ -164,7 +166,7 @@ def simular(decisoes: list[dict], precos: BasePrecos, cdi: dict[str, float], con
         entradas[dia_entrada].append(sinal)
 
     caixa, posicoes, ultimo = config.capital_inicial, {}, {}
-    operacoes, serie, avisos = [], [], Counter()
+    operacoes, serie, avisos, patrimonios = [], [], Counter(), [config.capital_inicial]
     executados = renovados = 0
 
     def marca(ticker: str, dia: str) -> float | None:
@@ -196,7 +198,8 @@ def simular(decisoes: list[dict], precos: BasePrecos, cdi: dict[str, float], con
             "decision_id": posicao.sinal.decision_id, "protocolo": posicao.sinal.protocolo,
             "data_corte": posicao.sinal.data_corte, "ticker": posicao.ticker,
             "direcao": "compra" if posicao.lado > 0 else "venda_descoberto", "confianca": posicao.sinal.confianca,
-            "peso": posicao.peso, "quantidade": posicao.quantidade,
+            "peso": posicao.peso, "quantidade": round(posicao.quantidade, 6),
+            "valor_entrada": round(posicao.quantidade * posicao.preco_entrada, 2),
             "entrada": {"data": posicao.data_entrada, "preco": round(posicao.preco_entrada, 6)},
             "saida": {"data": dia, "preco": round(preco, 6), "motivo": motivo},
             "renovacoes": posicao.renovacoes, "custos": round(posicao.custos, 2), "aluguel": round(posicao.aluguel, 2),
@@ -233,8 +236,8 @@ def simular(decisoes: list[dict], precos: BasePrecos, cdi: dict[str, float], con
             alocacao = min(peso * nav, max(0.0, config.exposicao_maxima * nav - exposicao()))
             if lado > 0:
                 alocacao = min(alocacao, caixa / (1 + custo))
-            quantidade = math.floor(alocacao / abertura) if alocacao > 0 else 0
-            if quantidade < 1:
+            quantidade = alocacao / abertura if alocacao >= MINIMO_POR_OPERACAO else 0.0
+            if quantidade <= 0:
                 ignorados["sem_capital_ou_limite_de_exposicao"] += 1
                 continue
             tarifa = quantidade * abertura * custo
@@ -266,12 +269,13 @@ def simular(decisoes: list[dict], precos: BasePrecos, cdi: dict[str, float], con
         else:
             caixa *= 1 + taxa_cdi
         nav = patrimonio()
+        patrimonios.append(nav)
         serie.append({"data": dia, "patrimonio": round(nav, 2), "exposicao": round(exposicao() / nav, 6) if nav else 0.0,
                       "posicoes": len(posicoes)})
 
     return {
         "estrategia": estrategia, "fonte_sinal": fonte, "modo": modo, "dimensionamento": dimensionamento,
-        "metricas": _metricas(serie, operacoes, cdi, config.capital_inicial),
+        "metricas": _metricas(serie, patrimonios, operacoes, cdi, config.capital_inicial),
         "sinais": {"decisoes": len(decisoes), "executados": executados, "renovados": renovados,
                    "ignorados": dict(sorted(ignorados.items()))},
         "operacoes": operacoes,
@@ -280,8 +284,9 @@ def simular(decisoes: list[dict], precos: BasePrecos, cdi: dict[str, float], con
     }
 
 
-def _metricas(serie: list[dict], operacoes: list[dict], cdi: dict[str, float], capital: float) -> dict:
-    valores = [p["patrimonio"] for p in serie]
+def _metricas(serie: list[dict], valores: list[float], operacoes: list[dict], cdi: dict[str, float],
+              capital: float) -> dict:
+    """`valores`: patrimônio diário sem arredondamento (o de `serie` é arredondado a centavos para exibição)."""
     retornos = [valores[i] / valores[i - 1] - 1 for i in range(1, len(valores))]
     excessos = [r - cdi.get(serie[i + 1]["data"], 0.0) for i, r in enumerate(retornos)]
     pico, queda = valores[0], 0.0
@@ -290,13 +295,14 @@ def _metricas(serie: list[dict], operacoes: list[dict], cdi: dict[str, float], c
         queda = min(queda, v / pico - 1)
     vol = statistics.stdev(retornos) * math.sqrt(DIAS_UTEIS_ANO) if len(retornos) > 1 else None
     desvio_excesso = statistics.stdev(excessos) if len(excessos) > 1 else 0.0
-    sharpe = (statistics.fmean(excessos) / desvio_excesso * math.sqrt(DIAS_UTEIS_ANO)) if desvio_excesso else None
+    # carteira que só rendeu CDI não tem excesso a medir: o Sharpe fica indefinido, não 0 nem ruído numérico
+    sharpe = (statistics.fmean(excessos) / desvio_excesso * math.sqrt(DIAS_UTEIS_ANO)) if desvio_excesso > 1e-9 else None
     vencedoras = [o for o in operacoes if o["resultado"] > 0]
     por_contribuicao = sorted(operacoes, key=lambda o: o["resultado"])
     resumo_op = lambda o: {k: o[k] for k in ("ticker", "data_corte", "direcao", "resultado", "retorno")}
     return {
         "patrimonio_inicial": round(capital, 2),
-        "patrimonio_final": valores[-1],
+        "patrimonio_final": round(valores[-1], 2),
         "retorno_total": round(valores[-1] / capital - 1, 6),
         "volatilidade_anual": round(vol, 6) if vol is not None else None,
         "sharpe_sobre_cdi": round(sharpe, 4) if sharpe is not None else None,

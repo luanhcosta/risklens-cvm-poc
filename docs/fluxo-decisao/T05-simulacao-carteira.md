@@ -24,7 +24,8 @@ A T04 mede se a direção acertou; a T05 mede o valor econômico. É uma simula�
 | Entrada | abertura do primeiro pregão depois de `data_corte` |
 | Saída | fechamento do pregão do horizonte principal congelado (D+h) ou último pregão do ano |
 | Tamanho | % do patrimônio no momento da entrada: 6% (peso igual) ou 10/6/3% (confiança alta/média/baixa) |
-| Limites | exposição bruta até 100% do patrimônio; compra limitada ao caixa; quantidade inteira de ações |
+| Limites | exposição bruta até 100% do patrimônio; compra limitada ao caixa |
+| Quantidade | fracionária: os preços ajustados (proventos, desdobramentos e grupamentos) não são os negociados na época |
 | Vários tickers no mesmo evento | uma posição, no mais líquido nos 20 pregões até `data_corte` |
 | Novo sinal no mesmo ticker | mesma direção renova o prazo; direção oposta encerra e inverte |
 | Custos | 0,10% por operação; aluguel de 3% a.a. nas vendas a descoberto |
@@ -65,6 +66,8 @@ O `python -m lote --ano <ano>` roda a simulação no fim, depois do relatório a
 - **Ordem dentro do dia:** entradas na abertura (dimensionadas pelo patrimônio do fechamento anterior), marcação no fechamento, aluguel das vendas a descoberto, saídas no fechamento, rendimento do CDI sobre o caixa.
 - **Venda a descoberto:** o valor da venda não entra no caixa nem rende CDI (conservador); o resultado é a diferença entre entrada e saída, menos custos e aluguel.
 - **Ativo sem negociação no dia:** marcado pelo último preço conhecido; se faltar o fechamento na saída, sai pelo último preço e registra aviso.
+- **Quantidade fracionária:** com preços ajustados, uma ação que passou por grupamentos aparece com preço histórico muito alto (PDGR3 em 2016: cerca de R$ 40 milhões ajustados), e a regra de quantidade inteira a excluiria. Só o valor alocado importa.
+- **Sharpe:** calculado sobre o patrimônio sem arredondamento; indefinido quando a carteira só rendeu CDI.
 - **Sinal sem entrada no ano** (por exemplo, `data_corte` no último pregão): ignorado com o motivo `entrada_fora_do_ano`.
 
 ## Limitações
