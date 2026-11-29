@@ -25,6 +25,7 @@ from typing import Callable
 
 from agents.financial import analisar_evidencias
 from agents.pipeline import resolve_document, write_json
+from decisao import painel as painel_html
 from decisao import precos as px
 from decisao.avaliador import avaliar_e_gravar
 from decisao.entrega import entregar
@@ -193,6 +194,13 @@ def executar(config: ConfigLote, llm, saida_log: Callable[[str], None] = print) 
                                        anos_calibracao=config.anos_calibracao,
                                        esperados=tuple(d.protocolo for d in documentos))
     relatorios = gerar_e_gravar(registro, relatorio_config)
+
+    linhas_ano = painel_html.linhas_ano(registro, config.ano)
+    if linhas_ano:
+        painel_path = painel_html.gravar(config.saida / "painel.html",
+                                         painel_html.renderizar(decisoes_ano=linhas_ano))
+        saida_log(f"Painel:     {painel_path}")
+
     return _resumo(config, resultados, relatorios, time.monotonic() - inicio_lote)
 
 
