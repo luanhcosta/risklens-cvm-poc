@@ -58,8 +58,11 @@ RULES = [
 ]
 
 
-def prompt_hash(system: str, user: str) -> str:
-    return hashlib.sha256(f"{system}\n{user}".encode("utf-8")).hexdigest()
+def prompt_hash() -> str:
+    """Hash das partes ESTÁTICAS do prompt (instruções, regras, limites e formato da resposta), como no agente de
+    evidências: identifica a versão do prompt, não o documento. Muda se qualquer uma dessas partes mudar."""
+    estatico = {"sistema": SYSTEM_PROMPT, "regras": RULES, "limites": LIMITS, "schema": response_schema(["evN"])}
+    return hashlib.sha256(json.dumps(estatico, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
 
 
 def parse_json_object(text: str) -> dict:
@@ -157,7 +160,7 @@ class LlmAnalyzer:
             "lacunas": self.contexto.get("lacunas", []),
             "evidencias": [evidence_for_prompt(row, avisos) for row in evidencias],
         }, ensure_ascii=False)
-        self.prompt_hash = prompt_hash(SYSTEM_PROMPT, user)
+        self.prompt_hash = prompt_hash()
         messages = [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": user}]
         ids = [row["id"] for row in evidencias]
         raw = parse_json_object(self.llm.completar(messages, response_schema(ids)))

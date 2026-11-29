@@ -1,6 +1,6 @@
 # T03 - Implementar entrega final consolidada
 
-- **Status:** A FAZER
+- **Status:** CONCLUÍDA (implementação inicial em [`decisao/entrega.py`](../../decisao/entrega.py))
 - **Prioridade:** P0
 - **Dependências:** T01 e T02
 - **Consome:** análise validada, `ValidationReport`, `FrozenDecision` e `EvaluationRecord`
@@ -12,16 +12,24 @@ Consolidar evidências, análise, decisão congelada e avaliação histórica em
 
 ## Implementação
 
-- [ ] Relacionar todos os registros pelo `decision_id`.
-- [ ] Expor separadamente a informação disponível na data do evento e o resultado observado depois.
-- [ ] Preservar citações pelo `id` da evidência (`ev1`…), com a `descricao` e os `segmentos[].trecho` literais.
-- [ ] Destacar o resultado do horizonte principal.
-- [ ] Apresentar os demais horizontes como resultados complementares.
-- [ ] Incluir limites, incertezas, avisos e qualidade dos preços.
-- [ ] Incluir versões, hashes e identificadores de proveniência.
-- [ ] Suportar `provisional`, `partial`, `complete` e `not_evaluable`.
-- [ ] Não recalcular retornos nem reinterpretar a decisão.
-- [ ] Publicar JSON versionado consumível pela API e pela interface.
+- [x] Relacionar todos os registros pelo `decision_id`.
+- [x] Expor separadamente a informação disponível na data do evento e o resultado observado depois.
+- [x] Preservar citações pelo `id` da evidência (`ev1`…), com a `descricao` e os `segmentos[].trecho` literais.
+- [x] Destacar o resultado do horizonte principal.
+- [x] Apresentar os demais horizontes como resultados complementares.
+- [x] Incluir limites, incertezas, avisos e qualidade dos preços.
+- [x] Incluir versões, hashes e identificadores de proveniência.
+- [x] Suportar `provisional`, `partial`, `complete` e `not_evaluable`.
+- [x] Não recalcular retornos nem reinterpretar a decisão.
+- [x] Publicar JSON versionado consumível pela API e pela interface.
+
+## Decisões de implementação
+
+- **Entradas:** a T01 grava a análise normalizada e a saída do agente de evidências em `outputs/fluxo-decisao/entradas/`, endereçadas pelo próprio sha256. A entrega se monta só com o `decision_id` e recusa entradas ausentes ou cujo hash não confere.
+- **Estrutura:** `known_at_event` (evento, evidências citadas com `descricao` e `segmentos`, análise e decisão congelada) e `observed_after_event` (avaliação histórica). O contrato mínimo abaixo é coberto por essas duas seções.
+- **Avaliação usada:** a indicada em `--avaliacao` ou a mais recente da decisão. Nova avaliação gera novo `record_id`.
+- **Estados:** `not_evaluable` vale para direção `misto`/`indeterminado` ou preços insuficientes, mesmo quando os retornos foram calculados; `provisional` quando não há avaliação ou nenhum horizonte maduro.
+- **Registro:** `outputs/fluxo-decisao/entregas/<record_id>.json`, append-only.
 
 ## Contrato mínimo de saída
 

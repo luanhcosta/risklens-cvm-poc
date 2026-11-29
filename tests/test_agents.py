@@ -148,6 +148,14 @@ class AnalysisOnAugustoContractTests(unittest.TestCase):
         for key in ("resumo", "mecanismo", "severidade_racional"):
             self.assertIn("maxLength", properties[key])
 
+    def test_prompt_hash_identifies_the_prompt_version_not_the_document(self):
+        hashes = set()
+        for name, ticker in CASES.items():
+            evidence = example(name)
+            output, _, _ = run(evidence, ticker, [llm_answer(evidence)])
+            hashes.add(output["agente"]["prompt_hash"])
+        self.assertEqual(len(hashes), 1)
+
     def test_merge_keeps_only_valid_refs(self):
         evidence = example("cosan")
         base = heuristica.analisar(evidence["evidencias"], "outro", [])
