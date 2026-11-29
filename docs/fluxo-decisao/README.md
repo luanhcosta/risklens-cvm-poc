@@ -2,7 +2,7 @@
 
 Este diretório descreve somente o fluxo posterior aos agentes de evidências e de análise financeira. Esses agentes são dependências externas a este plano e estão sendo implementados em paralelo.
 
-O contrato vigente da análise financeira é a entrada do fluxo. A análise consome a saída do agente de evidências no contrato v2.0, definido em [`poc/contratos/evidencias.md`](../../poc/contratos/evidencias.md) e implementado em [`evidencias/`](../../evidencias/); a metodologia de evidências segue esse contrato. As referências antigas da POC a gerador de cenários, motor de impacto e agente verificador não criam tarefas adicionais aqui.
+O contrato vigente da análise financeira é a entrada do fluxo. A análise consome a saída do agente de evidências no contrato vigente, definido em [`poc/contratos/evidencias.md`](../../poc/contratos/evidencias.md) e implementado em [`evidencias/`](../../evidencias/); a metodologia de evidências segue esse contrato. As referências antigas da POC a gerador de cenários, motor de impacto e agente verificador não criam tarefas adicionais aqui.
 
 ## Escopo
 
@@ -26,8 +26,8 @@ flowchart TD
 
 | ID | Tarefa | Prioridade | Status | Dependências | Entregável principal |
 |---|---|---:|---|---|---|
-| [T01](T01-validador-deterministico.md) | Validar e congelar a decisão | P0 | A FAZER | Agentes de evidências e análise financeira | `FrozenDecision` |
-| [T02](T02-avaliador-historico-precos.md) | Avaliar a decisão com preços posteriores | P0 | A FAZER | T01 e séries históricas | `EvaluationRecord` |
+| [T01](T01-validador-deterministico.md) | Validar e congelar a decisão | P0 | CONCLUÍDA | Agentes de evidências e análise financeira | `FrozenDecision` |
+| [T02](T02-avaliador-historico-precos.md) | Avaliar a decisão com preços posteriores | P0 | CONCLUÍDA | T01 e séries históricas | `EvaluationRecord` |
 | [T03](T03-entrega-final.md) | Consolidar a entrega auditável | P0 | A FAZER | T01 e T02 | `FinalRecord` |
 | [T04](T04-avaliacao-anual-modelo.md) | Agregar métricas anuais do modelo | P0 | A FAZER | T01 e T02 | `ModelEvaluationReport` |
 
@@ -41,6 +41,19 @@ flowchart TD
 - A avaliação histórica é determinística e não utiliza LLM.
 - A entrega final separa explicitamente o que era conhecido na data do evento do que foi observado depois.
 - Métricas anuais sempre apresentam cobertura junto da taxa de acerto e nunca misturam versões de modelo, prompt ou política de preços.
+
+## Como executar (T01 + T02)
+
+```bash
+# 1. cadeia de agentes: evidências -> análise
+.venv/bin/python -m agents run --protocolo <PROTOCOLO> --versao 1 \
+  --endpoint http://127.0.0.1:18081/v1 --model qwen3.5-0.8b --output-dir outputs/<caso>
+
+# 2. fluxo de decisão: valida, congela e avalia com os preços posteriores
+.venv/bin/python -m decisao executar --dir outputs/<caso>
+```
+
+Registros append-only em `outputs/fluxo-decisao/`: `validacoes/`, `decisoes/` e `avaliacoes/`. Implementação em [`decisao/`](../../decisao/).
 
 ## Ordem de execução
 
