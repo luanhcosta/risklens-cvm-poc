@@ -44,6 +44,25 @@ flowchart TD
 
 ## Como executar
 
+### Um ano inteiro, de ponta a ponta
+
+```bash
+# evidências -> análise -> T01 -> T02 -> T03 para cada documento do ano, e o relatório anual (T04) no fim
+.venv/bin/python -m lote --ano 2018 --endpoint http://127.0.0.1:18081/v1 --model qwen3.5-0.8b
+
+# amostra para testar antes do ano inteiro
+.venv/bin/python -m lote --ano 2018 --limite 20 --endpoint http://127.0.0.1:18081/v1 --model qwen3.5-0.8b
+```
+
+- Seleciona os documentos `downloaded` do manifesto com data de entrega no ano, na versão mais recente de cada protocolo. Padrão: só Fato Relevante (`--categoria` repetível ou `--todas-categorias`).
+- Resultados por documento em `outputs/lote/<ano>/<protocolo>_v<versao>/` e resumo em `outputs/lote/<ano>/resumo.json`.
+- Rodar de novo retoma: análises gravadas são reaproveitadas, exceto as que terminaram em `falha` (`--reprocessar` refaz todas). Um erro num documento não interrompe o lote.
+- Os documentos selecionados são as saídas esperadas da T04: o que não produziu saída aparece como ausente no funil.
+- `--workers N` processa N documentos em paralelo; só ajuda se o `llama-server` tiver pelo menos N slots (`-np N`).
+- O comando confere antes se o endpoint do LLM responde.
+
+### Um documento por vez
+
 ```bash
 # 1. cadeia de agentes: evidências -> análise
 .venv/bin/python -m agents run --protocolo <PROTOCOLO> --versao 1 \
