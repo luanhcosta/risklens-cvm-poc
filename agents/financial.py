@@ -137,12 +137,10 @@ class LlmAnalyzer:
     """`analisador` de `analise.pipeline.gerar_analise`, com a assinatura `(evidencias, grupo, avisos) -> dict`.
 
     `contexto` leva o que a assinatura não traz: documento, data de corte, evento_classe, lacunas e ativos.
-    Depois da chamada, `prompt_hash` fica disponível para o bloco `agente` da saída.
     """
 
     llm: ClienteLLM
     contexto: dict = field(default_factory=dict)
-    prompt_hash: str | None = None
 
     @property
     def modelo(self) -> str:
@@ -160,7 +158,6 @@ class LlmAnalyzer:
             "lacunas": self.contexto.get("lacunas", []),
             "evidencias": [evidence_for_prompt(row, avisos) for row in evidencias],
         }, ensure_ascii=False)
-        self.prompt_hash = prompt_hash()
         messages = [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": user}]
         ids = [row["id"] for row in evidencias]
         raw = parse_json_object(self.llm.completar(messages, response_schema(ids)))
@@ -243,7 +240,7 @@ def analisar_evidencias(evidence_bundle: dict, tickers: list[str], llm: ClienteL
             output = failure(f"análise por LLM falhou: {error}")
     output["agente"] = {
         "modelo": analyzer.modelo,
-        "prompt_hash": analyzer.prompt_hash,
+        "prompt_hash": prompt_hash(),            # versão do prompt: vale também quando o LLM não foi chamado
         "duracao_ms": {"llm": int((time.monotonic() - started) * 1000), "verificacao": 0},
     }
     return output, contrato_analise.validar(output, evidence_bundle)
