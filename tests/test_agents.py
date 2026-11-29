@@ -139,6 +139,15 @@ class AnalysisOnAugustoContractTests(unittest.TestCase):
         self.assertEqual(schema, response_schema([row["id"] for row in evidence["evidencias"]]))
         self.assertEqual(set(schema["required"]), set(heuristica.analisar(evidence["evidencias"], "financeiro", [])))
 
+    def test_response_schema_bounds_the_output(self):
+        schema = response_schema(["ev1", "ev2"])
+        properties = schema["properties"]
+        self.assertEqual(properties["afirmacoes"]["maxItems"], 6)
+        self.assertEqual(properties["incerteza"]["maxItems"], 5)
+        self.assertEqual(properties["resumo_evidencias"]["maxItems"], 2)
+        for key in ("resumo", "mecanismo", "severidade_racional"):
+            self.assertIn("maxLength", properties[key])
+
     def test_merge_keeps_only_valid_refs(self):
         evidence = example("cosan")
         base = heuristica.analisar(evidence["evidencias"], "outro", [])

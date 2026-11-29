@@ -32,6 +32,10 @@ SEVERITY = ("baixa", "media", "alta")
 CONFIDENCE = ("baixa", "media", "alta")
 VALUE_FIELDS = ("texto", "tipo", "numero", "moeda", "qualificador", "numero_max", "explicito")
 DATE_FIELDS = ("texto", "iso", "posterior_ao_corte")
+# Teto de cada campo na resposta: com decodificação guiada, o servidor obriga o modelo a fechar o JSON antes de
+# max_tokens. Sem esses tetos, modelos pequenos repetem itens até estourar e a análise vira falha.
+LIMITS = {"resumo": 600, "mecanismo": 600, "racional": 600, "incerteza": 300, "afirmacao": 400,
+          "itens_incerteza": 5, "itens_afirmacoes": 6}
 
 SYSTEM_PROMPT = (
     "Você é o agente de análise financeira do RiskLens CVM. Use somente as evidências recebidas e cite-as "
@@ -86,22 +90,27 @@ def clean_refs(value: object, allowed: set[str]) -> list[str]:
 def response_schema(evidence_ids: list[str]) -> dict:
     """JSON Schema da resposta, montado por chamada (ids como enum). Aplicado pelo servidor com
     `response_format: json_schema`; o código valida tudo de novo depois."""
-    refs = {"type": "array", "items": {"type": "string", "enum": evidence_ids}}
+    refs = {"type": "array", "items": {"type": "string", "enum": evidence_ids},
+            "minItems": 1, "maxItems": len(evidence_ids), "uniqueItems": True}
 
     def obj(properties: dict) -> dict:
         return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
 
+    def text(limit: int) -> dict:
+        return {"type": "string", "minLength": 1, "maxLength": limit}
+
     return obj({
-        "resumo": {"type": "string"},
+        "resumo": text(LIMITS["resumo"]),
         "resumo_evidencias": refs,
         "direcao": {"type": "string", "enum": list(DIRECTIONS)},
-        "mecanismo": {"type": "string"},
+        "mecanismo": text(LIMITS["mecanismo"]),
         "severidade_sugerida": {"type": "string", "enum": list(SEVERITY)},
-        "severidade_racional": {"type": "string"},
+        "severidade_racional": text(LIMITS["racional"]),
         "severidade_evidencias": refs,
         "confianca": {"type": "string", "enum": list(CONFIDENCE)},
-        "incerteza": {"type": "array", "items": {"type": "string"}},
-        "afirmacoes": {"type": "array", "items": obj({"texto": {"type": "string"}, "evidencias": refs})},
+        "incerteza": {"type": "array", "items": text(LIMITS["incerteza"]), "maxItems": LIMITS["itens_incerteza"]},
+        "afirmacoes": {"type": "array", "items": obj({"texto": text(LIMITS["afirmacao"]), "evidencias": refs}),
+                       "minItems": 1, "maxItems": LIMITS["itens_afirmacoes"]},
     })
 
 
