@@ -1,6 +1,6 @@
 # T02 - Implementar avaliador histórico de preços
 
-- **Status:** A FAZER
+- **Status:** CONCLUÍDA (implementação inicial em [`decisao/avaliador.py`](../../decisao/avaliador.py))
 - **Prioridade:** P0
 - **Dependências:** T01, calendário de pregões e séries históricas de ativo e benchmark
 - **Consome:** `FrozenDecision`
@@ -22,17 +22,25 @@ O IPE fornece data, mas não hora de entrega. Para evitar vazamento temporal, a 
 
 ## Implementação
 
-- [ ] Consumir somente registros com `status = frozen`.
-- [ ] Resolver pregão-base e horizontes pelo calendário da B3.
-- [ ] Carregar preços ajustados do ativo e do benchmark.
-- [ ] Validar cobertura, duplicidade, ordenação e valores ausentes.
-- [ ] Calcular retorno do ativo, do benchmark e retorno anormal.
-- [ ] Classificar o resultado direcional quando `avaliavel_direcionalmente = true`.
-- [ ] Marcar `not_applicable` para direção `misto` ou `indeterminado`.
-- [ ] Produzir um resultado por ativo e horizonte.
-- [ ] Registrar fonte, versão e qualidade dos preços utilizados.
-- [ ] Suportar estados `pending`, `partial`, `complete` e `insufficient_price_data`.
-- [ ] Garantir idempotência para a mesma decisão e a mesma versão dos preços.
+- [x] Consumir somente registros com `status = frozen`.
+- [x] Resolver pregão-base e horizontes pelo calendário de pregões.
+- [x] Carregar preços ajustados do ativo e do benchmark (uma única leitura do CSV, só dos tickers necessários).
+- [x] Validar cobertura, duplicidade, ordenação e valores ausentes.
+- [x] Calcular retorno do ativo, do benchmark e retorno anormal.
+- [x] Classificar o resultado direcional quando `avaliavel_direcionalmente = true`.
+- [x] Marcar `not_applicable` para direção `misto` ou `indeterminado`.
+- [x] Produzir um resultado por ativo e horizonte.
+- [x] Registrar fonte, versão (sha256 do arquivo) e qualidade dos preços utilizados.
+- [x] Suportar estados `pending`, `partial`, `complete` e `insufficient_price_data`.
+- [x] Garantir idempotência para a mesma decisão e a mesma versão dos preços.
+
+## Decisões de implementação
+
+- **Calendário:** não há calendário oficial da B3 no repositório; os pregões são as datas com cotação do benchmark (`^BVSP`) em `data/raw/yahoo/prices_daily_long.csv`.
+- **Preços:** `Adj Close` do Yahoo (via yfinance), que não é a série oficial da B3.
+- **Ausências:** ativo sem preço na base ou em `D+N` marca aquele horizonte como `insufficient_price_data`; o registro inteiro fica `insufficient_price_data` se qualquer horizonte maduro ficar sem preço.
+- **Horizonte principal:** `primary_results` traz o horizonte principal de cada ativo; `primary_result` só é preenchido quando a decisão tem um único ativo.
+- **Registro:** `outputs/fluxo-decisao/avaliacoes/<evaluation_id>.json`, append-only. Nova versão dos preços gera novo `evaluation_id`.
 
 ## Cálculos
 

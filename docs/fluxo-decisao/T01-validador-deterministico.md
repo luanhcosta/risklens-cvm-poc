@@ -1,6 +1,6 @@
 # T01 - Implementar validador determinístico e congelamento da decisão
 
-- **Status:** A FAZER
+- **Status:** CONCLUÍDA (implementação inicial em [`decisao/validador.py`](../../decisao/validador.py))
 - **Prioridade:** P0
 - **Dependências:** agente de evidências, agente de análise financeira, taxonomia de eventos, universo ativo e indicadores T04 quando utilizados
 - **Produz:** `ValidationReport` e `FrozenDecision`
@@ -13,7 +13,7 @@ Validar a saída do agente de análise financeira contra os dados de origem e, q
 ## Entradas
 
 - contrato vigente do agente de análise financeira ([`analise-financeira.md`](../../analise-financeira.md) e [`analise_financeira.schema.json`](../../poc/contratos/analise_financeira.schema.json)), conferido com `analise.contrato.validar`;
-- saída do agente de evidências no contrato v2.0 ([`poc/contratos/evidencias.md`](../../poc/contratos/evidencias.md));
+- saída do agente de evidências no contrato vigente ([`poc/contratos/evidencias.md`](../../poc/contratos/evidencias.md));
 - `taxonomia_evento.json` na versão informada pelo evento;
 - universo de ativos vigente em `data_corte`;
 - indicadores T04 citados em `severidade_base`;
@@ -21,19 +21,29 @@ Validar a saída do agente de análise financeira contra os dados de origem e, q
 
 ## Implementação
 
-- [ ] Validar schema, tipos, enums, datas e campos obrigatórios.
-- [ ] Comparar `documento_ref` com o documento recebido do agente de evidências.
-- [ ] Garantir que `evento.classe` seja pass-through de `evento_classe.codigos`.
-- [ ] Recalcular `grupo_severidade` e `grupos_secundarios` com `analise.regras.grupo_severidade`.
-- [ ] Confirmar que todas as referências `ev{n}` existem nas evidências e recuperar os `segmentos[].trecho` literais de cada evidência citada na saída do agente de evidências.
-- [ ] Confirmar que os tickers pertencem a `ativos_candidatos` e estavam vigentes em `data_corte`.
-- [ ] Validar a coerência de `severidade_base.fonte` e `severidade_base.razao`.
-- [ ] Recalcular `severidade_base.razao.valor` quando a fonte for quantitativa ou mista.
-- [ ] Conferir que `avisos_herdados` e limites derivados correspondem à entrada de evidências.
-- [ ] Classificar ocorrências em erros bloqueantes e avisos.
-- [ ] Gerar `analysis_sha256` sobre a análise normalizada.
-- [ ] Gerar `decision_id` de forma idempotente.
-- [ ] Persistir o registro como append-only.
+- [x] Validar schema, tipos, enums, datas e campos obrigatórios (`analise.contrato.validar` e `evidencias.contrato`).
+- [x] Comparar `documento_ref` e `data_corte` com os do agente de evidências.
+- [x] Garantir que `evento.classe` seja pass-through de `evento_classe.codigos`.
+- [x] Recalcular `grupo_severidade` e `grupos_secundarios` com `analise.regras.grupo_severidade`.
+- [x] Confirmar que todas as referências `ev{n}` existem nas evidências. Os `segmentos[].trecho` não são copiados para a decisão: ficam na saída do agente de evidências, identificada por `provenance.evidence_sha256`.
+- [x] Confirmar que os tickers pertencem a `ativos_candidatos` (quando informados) e estavam vigentes em `data_corte` no universo de ativos.
+- [x] Validar a coerência de `severidade_base.fonte` e `severidade_base.razao`.
+- [x] `severidade_base.razao.valor` quantitativa ou mista: **bloqueante** até existirem os indicadores de porte, porque sem eles a razão não pode ser recalculada.
+- [x] Recalcular `horizonte_dias_sugerido` com `analise.regras` e conferir.
+- [x] Conferir que `avisos_herdados` e limites derivados correspondem à entrada de evidências.
+- [x] Classificar ocorrências em erros bloqueantes e avisos.
+- [x] Gerar `analysis_sha256` sobre a análise normalizada (sem `agente.duracao_ms`).
+- [x] Gerar `decision_id` de forma idempotente.
+- [x] Persistir o registro como append-only.
+
+## Decisões de implementação
+
+- **Horizonte primário:** a análise sugere o horizonte em dias corridos; a avaliação usa pregões. Os dias corridos a partir de `data_corte` são convertidos em pregões pelo calendário (datas do `^BVSP`) e o primário é o horizonte de avaliação mais próximo (empate fica com o maior). Quando o calendário ainda não alcança o prazo, o trecho que falta é estimado por 252/365 e a decisão registra `horizonte_sugerido_estimado = true`.
+- **Unidade:** `horizonte_primario_dias` e `horizontes_dias` são **pregões** (`evaluation_plan.unidade_horizonte = "pregoes"`).
+- **Ids:** `report_id` e `decision_id` vêm do mesmo hash de análise normalizada, evidências, candidatos, política e versão do validador.
+- **Versões:** decisões são agrupadas por `decision_key` (protocolo, versão do documento e `data_corte`). Uma análise diferente gera nova decisão com `decision_version` incrementado e `supersedes` apontando a anterior, que é preservada.
+- **Registro:** `outputs/fluxo-decisao/{validacoes,decisoes}/<id>.json`, gravado uma única vez; conteúdo diferente com o mesmo id é recusado.
+- **Status não `ok`:** todos os status de insuficiência ou falha da análise produzem `ValidationReport` com `status = not_actionable`.
 
 ## Regras de encaminhamento
 
